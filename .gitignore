@@ -1,0 +1,49 @@
+# Dependencies and package-manager state
+node_modules/
+.pnpm-store/
+
+# Build output and caches
+dist/
+build/
+.turbo/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.mobileprovision
+*.keystore
+
+# Expo and native build output
+.expo/
+.expo-shared/
+android/
+ios/
+*.jks
+
+# IDE and operating system files
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local database/runtime state
+*.log
+*.pid
+*.seed
+*.dump
+*.sql.gz
+
+# Kept only as a local legacy example; never publish environment files
+infrastructure/.env.example
