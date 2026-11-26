@@ -31,6 +31,7 @@ const requiredPaths = [
   'docs/PROJECT_STATUS.md',
   'docs/ROADMAP.md',
   'docs/DECISIONS.md',
+  '.github/workflows/ci.yml',
 ];
 const failures = [];
 

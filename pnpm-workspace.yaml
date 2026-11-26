@@ -2,3 +2,19 @@ packages:
   - apps/*
   - services/*
   - packages/*
+storeDir: .pnpm-store
+nodeLinker: hoisted
+engineStrict: true
+saveExact: true
+strictPeerDependencies: true
+preferWorkspacePackages: true
+sharedWorkspaceLockfile: true
+allowBuilds:
+  argon2: true
+  esbuild: true
+  '@scarf/scarf': false
+  '@parcel/watcher': false
+  msgpackr-extract: false
+overrides:
+  'glob@<14.0.2': 14.0.2
+  'minimatch@<11.0.1': 11.0.9
