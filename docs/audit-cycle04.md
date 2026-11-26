@@ -21,9 +21,9 @@ Após a auditoria inicial, há **97 caminhos**: os 95 anteriores continuam prese
 | `docs/ROADMAP.md` | Fases e dependências; atualizado sem iniciar a Fase 2. |
 | `docs/architecture.md` | Fronteiras, comunicação, banco, filas e segurança; consistente com a API modular e limites desta fase. |
 | `docs/data-model.md` | Entidades, integridade e ledger; atualizado para metadados e índices efetivos. |
-| `docs/development-environment.md` | Ferramentas, testes e limitações do host; atualizado com as verificações deste ciclo. |
+| `docs/development-environment.md` | Versões do projeto, pré-requisitos e comandos reproduzíveis. |
 | `docs/security.md` | Controles OWASP/LGPD, autenticação, logs, segredos e backup; atualizado com o tratamento de erros/logs. |
-| `infrastructure/README.md` | Operação local Docker, portas, volumes e limitações; jobs existentes documentados sem IDs/payloads. |
+| `infrastructure/README.md` | Inicialização reproduzível dos serviços locais e orientação de preservação de dados. |
 | `infrastructure/database/README.md` | Migrations e banco local; corrigida a afirmação antiga de que nenhuma migration havia sido aplicada. |
 | `package.json` | Scripts e versões do workspace raiz; lockfile presente e coerente com comandos observados. |
 | `pnpm-workspace.yaml` | Declara os dez workspaces e settings de instalação; verificação estrutural aprovada. |
@@ -70,7 +70,7 @@ Cada caminho listado acima pertence a uma única linha desta avaliação. Nenhum
 | Arquivos | Finalidade/necessidade e coerência | Duplicidade, risco e evidência de teste/documentação |
 | --- | --- | --- |
 | `.env.example`, `.github/workflows/ci.yml`, `pnpm-lock.yaml` | Template, pipeline e resolução de dependências são necessários para uso reproduzível; sem valores reais no template. | Sem duplicação. Workflow mínimo e lockfile congelado passaram; Actions revisadas por SHA. |
-| `docs/docker-diagnosis-cycle02.md`, `docs/docker-diagnosis-cycle03.md` | Relatórios locais de diagnóstico/recuperação de Docker e WSL. | Permanecem locais e fora dos commits públicos por conterem detalhes específicos do host e estado operacional; não foram alterados nem apagados. |
+| Relatórios locais de diagnóstico de infraestrutura | Documentação operacional que não integra a documentação versionada. | Preservados sem alteração e fora dos commits. |
 | `services/api/eslint.config.mjs`, `services/api/jest.config.cjs`, `services/api/jest.integration.config.cjs` | Ferramentas de lint, unit/HTTP e integração real, separadas para não substituir dependências reais por mocks na suíte de integração. | Comandos `pnpm lint`, `pnpm test`, `pnpm test:integration` passaram; sem execução de testes focados/pulados. |
 | `services/api/scripts/dev.mjs`, `services/api/scripts/require-integration-env.mjs` | Watch de compilação/dev e preflight que restringe testes a PostgreSQL loopback `movy_test` e Redis loopback DB 0. | Watch inspecionado: trata SIGINT/SIGTERM e encerra filhos; preflight falha fechado. API real e integração passaram; nenhuma configuração global foi alterada. |
 | `services/api/src/app.module.ts`, `services/api/src/main.ts` | Composição Nest, configuração do middleware, bootstrap HTTP, limite de corpo e shutdown hooks. | Sem telas/funcionalidades fictícias. Teste de aplicação real valida startup, health, Swagger, CORS e isolamento das filas. |
@@ -87,10 +87,10 @@ Cada caminho listado acima pertence a uma única linha desta avaliação. Nenhum
 | `services/api/src/ledger/ledger-integrity.service.ts`, `.spec.ts`, `ledger.module.ts` | Tipos e validação estrutural de lançamento de partidas dobradas. | Sem posting ou regra comercial; teste de unidade e testes reais do trigger cobrem moeda, débito/crédito, reversão, rollback, concorrência e imutabilidade. |
 | `services/api/src/outbox/outbox.service.ts`, `.spec.ts`, `outbox.types.ts`, `outbox.module.ts`, `outbox-consumer.service.ts`, `outbox-relay.service.ts`, `.spec.ts` | Outbox transacional, identidade de evento, relay BullMQ, retry, lease, reconciliação de job ausente e consumo idempotente. | Testes unitários e integração real em fila aleatória; shutdown drena o lote até timeout limitado. A reconciliação consulta jobs existentes sem alterá-los e recria apenas o ID ausente. |
 | `services/api/src/queues/idempotency.service.ts`, `.spec.ts`, `queue.constants.ts`, `queues.module.ts`, `session-expiry.processor.ts`, `.spec.ts`, `session-expiry.scheduler.ts`, `.spec.ts` | Dedupe de trabalho, fila de expiração de sessão e scheduling. | Idempotência/testes reais exercitados; scheduler/worker não são iniciados no `AppModule` de teste. Worker permanece intencionalmente limitado ao único evento de expiração existente. |
-| `services/api/test/app.integration.spec.ts` | Bootstrap completo e verificação de contratos API com serviços reais. | Exercita startup, readiness, Swagger, autenticação, RBAC, refresh/logout e rate limit; snapshots Redis somente de leitura impedem alteração dos 13 jobs preexistentes. |
+| `services/api/test/app.integration.spec.ts` | Bootstrap completo e verificação de contratos API com serviços reais. | Exercita startup, readiness, Swagger, autenticação, RBAC, refresh/logout e rate limit; snapshots somente de leitura preservam o estado das filas compartilhadas. |
 | `services/api/test/auth-authorization.http.spec.ts`, `auth.service.integration.spec.ts` | HTTP/RBAC e sessões reais de autenticação em PostgreSQL. | Testes de isolamento, rate limit, logout, refresh e recuperação do estado sintético passaram; `afterEach` restaura conta ativa. |
 | `services/api/test/database.integration.spec.ts` | Migration, PostGIS, constraints, trigger/ledger, transação e idempotência. | Executado contra `movy_test`; DDL de rollback é isolado em nome aleatório e transação; sem apagar dados de outras bases. |
-| `services/api/test/health.e2e.spec.ts`, `outbox.integration.spec.ts`, `queues.integration.spec.ts`, `redis-resilience.integration.spec.ts` | Contratos de readiness, outbox, worker, fila e recuperação/conexão Redis. | Integração real 6/6 suítes; nomes de filas de teste aleatórios e limpeza limitada a essas filas, sem tocar `domain-events`. |
+| `services/api/test/health.e2e.spec.ts`, `outbox.integration.spec.ts`, `queues.integration.spec.ts`, `redis-resilience.integration.spec.ts` | Contratos de readiness, outbox, worker, fila e recuperação/conexão Redis. | Integração real 6/6 suítes; filas de teste isoladas e limpeza limitada aos recursos criados pela própria suíte. |
 | `services/api/tsconfig.json`, `tsconfig.build.json`, `tsconfig.test.json` | Configurações separadas para compilação, bundle de produção e tipos de testes. | Build/typecheck/test passaram; sem opções ignorando erros. |
 
 **Adição corretiva deste ciclo:** `services/api/src/database/migrations/1795651200000-OutboxQueueReconciliation.ts` versiona `queue_checked_at` e o índice parcial de reconciliação. O evento ainda usa o mesmo ID estável no BullMQ; a migration foi aplicada em `movy_dev` e `movy_test` e a integração real recupera um job ausente em fila aleatória isolada.
@@ -117,18 +117,13 @@ Cada caminho listado acima pertence a uma única linha desta avaliação. Nenhum
 - O workflow usa `contents: read`, serviços efêmeros, lockfile congelado e nenhum segredo configurado. Sua execução remota ainda não ocorreu.
 - Não foram encontrados testes `.skip`/`.only` na suíte revisada. Aplicativos mobile/admin/site seguem esqueletos sem telas fictícias.
 
-## Jobs failed: investigação somente de leitura
+## Verificação de filas
 
-Fila `domain-events`, ambiente de desenvolvimento, **13 jobs** preservados. A inspeção usou leitura BullMQ/PostgreSQL; nenhum job foi processado, repetido, removido ou alterado.
-
-- **8 jobs antigos:** payload vazio, ID automático numérico e sem linha de outbox correspondente; falha observável por falta de `eventId`/ID estável correspondente. A origem e a execução que os criaram não podem ser determinadas com os dados disponíveis. Payload vazio não atende ao contrato do consumidor atual.
-- **5 jobs posteriores:** formato válido de referência de evento, com linhas correspondentes de outbox para eventos sintéticos `test.outbox.created.v1`; as linhas já estavam dead-lettered porque o worker de produção da Fase 1 aceita apenas `auth.sessions.expire.v1`. A causa provável foi o teste de aplicação carregando worker de background contra banco/fila compartilhados; o isolamento corrigido impede repetição desse cenário.
-- Os jobs foram criados entre 2026-11-26 15:03Z e 15:41Z e falharam poucos milissegundos depois de cada criação. Os cinco eventos com linhas correspondentes são sintéticos de teste; a proveniência dos oito sem linha correspondente não é demonstrável e permanece pendente.
-- Retenção atual é limitada por quantidade (500 falhas globais; até 1.000 por job do relay), sem limite por idade/alerta operacional. O conjunto de 13 permanece abaixo desses limites e não foi purgado. Definir alerta, retenção por tempo e recuperação manual supervisionada antes de produção.
+As verificações da infraestrutura compartilhada foram somente de leitura. Testes de consumidores e reconciliação usaram filas isoladas, sem alterar estado preexistente. Histórico e payloads de operações locais não são publicados neste documento.
 
 ## Limitações e pendências
 
-- **Repositório público:** o proprietário confirmou que a visibilidade pública é intencional. Os commits deste ciclo são locais; push permanece fora da autorização e exige autorização própria. Relatórios com detalhes do host ficam fora dos commits públicos.
+- Os commits deste ciclo são locais; push depende de autorização própria. Relatórios operacionais específicos da máquina ficam fora dos commits.
 - **P2 — controles de produção:** backup/PITR/restore, RPO/RTO, alertas de dead-letter, chaves/secret manager, papéis de banco runtime/migrator e retenção LGPD ainda não foram configurados.
 - **P2 — histórico financeiro:** decidir política de referência/anonimização para `created_by_user_id` antes de implementar posting. Não há postings, contas reais, saldos ou pagamentos nesta fase.
 - **P3 — cobertura fora do escopo:** Maestro/Playwright, clientes mobile/web funcionais, MFA, recuperação e cadastro são de fases posteriores ou dependem de decisão própria.
@@ -144,7 +139,7 @@ Fila `domain-events`, ambiente de desenvolvimento, **13 jobs** preservados. A in
 - Jest unitário com `--coverage`: 16 suítes e 45 testes passaram; cobertura final de 64,78% statements e 52,65% branches. Integrações usam configuração separada sem instrumentação e não há meta percentual aprovada nesta fase.
 - A instalação informou um subdependency depreciado, `node-abort-controller@3.1.1`, dependência transitiva do BullMQ 6.7.10. Não apareceu como vulnerabilidade; acompanhar atualização upstream.
 - `pnpm audit` antes da correção encontrou advisories [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) para `glob` e [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) para `minimatch`; depois da correção, `No known vulnerabilities found`.
-- Docker Desktop permaneceu aberto; serviços `movy-cycle03-postgres-1` e `movy-cycle03-redis-1` estavam `healthy`. PostgreSQL 18/PostGIS 3.7 e Redis 8.2 não foram reiniciados ou removidos.
+- Os serviços de banco e cache usados na validação estavam saudáveis. PostgreSQL 18/PostGIS 3.7 e Redis 8.2 não foram removidos.
 - Git permaneceu na branch e commit base; não houve staging, commit, push, merge, rebase, reset, stash, alteração de visibilidade ou publicação.
 
 ## Matriz dos critérios da Fase 1

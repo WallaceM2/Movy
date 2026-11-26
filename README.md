@@ -1,54 +1,48 @@
 # MOVY
 
-Monorepo da plataforma de mobilidade urbana MOVY, com lançamento inicial planejado para Caruaru, Pernambuco.
+Monorepo de uma plataforma comercial de mobilidade urbana, com lançamento inicial planejado para Caruaru, Pernambuco.
 
 ## Estado do projeto
 
-A Fase 0 foi concluída. A Fase 1 — Fundação do Backend foi implementada e validada localmente, incluindo API, autenticação/RBAC, auditoria, outbox com reconciliação de jobs ausentes, ledger sem movimentação real e testes com PostgreSQL/PostGIS e Redis. O Ciclo 05 reforçou TLS em produção também no CLI de migrations e tornou explícita a política CORS. A Fase 1 permanece PARCIAL até revisão do proprietário e execução do CI no GitHub. O repositório remoto é público; as mudanças estão em commits locais e não foram enviadas.
+A Fase 0 foi concluída. A Fase 1 — Fundação do Backend tem API NestJS, autenticação e RBAC, auditoria, outbox, base do ledger e integração real com PostgreSQL/PostGIS e Redis. O Ciclo 07 tornou explícitas as políticas de produção, ampliou a auditoria de dependências na CI e removeu detalhes locais desnecessários da documentação. A Fase 1 segue **PARCIAL** enquanto aguarda revisão do proprietário e execução do CI remoto. Nenhum push, deploy ou início da Fase 2 ocorreu neste ciclo.
 
 ## Estrutura
 
-- `apps/mobile`: Android/iOS com Expo e React Native (fundação, sem telas de produto).
-- `apps/admin` e `apps/website`: Next.js (fundação, sem telas fictícias).
+- `apps/mobile`: fundação Android/iOS com Expo e React Native; sem telas de produto nesta fase.
+- `apps/admin` e `apps/website`: fundações Next.js; sem telas fictícias.
 - `services/api`: API modular NestJS.
-- `packages/`: contratos, validação, cliente, design system, configuração e núcleo financeiro.
-- `infrastructure/`: Compose local de PostgreSQL/PostGIS e Redis.
-- `docs/`: arquitetura, modelo de dados, segurança, ambiente, decisões, status e roadmap.
+- `packages/`: contratos compartilhados, validação, cliente API, design system, configuração e núcleo financeiro.
+- `infrastructure/`: Compose local para PostgreSQL/PostGIS e Redis.
+- `docs/`: arquitetura, dados, segurança, ambiente, decisões, status e roadmap.
 
-## Requisitos locais
+## Requisitos
 
-- Node.js 24.21.0 e pnpm 11.25.0; Turborepo 2.11.13.
-- API: NestJS 12.6.0, TypeScript 5.9.3, TypeORM 1.1.3 e BullMQ 6.7.10.
-- PostgreSQL 18 + PostGIS 3.7 e Redis 8.2 para a API e testes de integração.
-- Docker Desktop 4.100.1, Docker Engine/CLI 29.9.3 e Compose 5.7.1 no ambiente validado.
+- Node.js 24.21.0 e pnpm 11.25.0; versões fixadas no repositório.
+- Turborepo 2.11.13, TypeScript 5.9.3 e NestJS 12.6.0.
+- PostgreSQL 18 com PostGIS 3.7 e Redis 8.2 para API e testes de integração reais.
+- Docker Engine e Docker Compose para infraestrutura local.
 
-## Preparar ambiente local
+## Preparar ambiente
 
-Instale dependências com `pnpm install --frozen-lockfile`. Copie `.env.example` para `.env` e configure valores somente locais. Para Compose, copie `infrastructure/compose.env.template` para `infrastructure/.env.local` e defina uma senha aleatória; alinhe as URLs locais da API. Os dois arquivos de ambiente são ignorados pelo Git.
-
-No ambiente deste ciclo, PostgreSQL/Redis estão ligados somente ao loopback nas portas 55432/56379 e usam o projeto Compose `movy-cycle03`. Para iniciar/consultar esses mesmos serviços:
-
-```powershell
-docker compose --project-name movy-cycle03 --env-file infrastructure/.env.local -f infrastructure/compose.yaml up -d postgres redis
-docker compose --project-name movy-cycle03 --env-file infrastructure/.env.local -f infrastructure/compose.yaml ps
-```
-
-Confira [infrastructure/README.md](infrastructure/README.md) antes de operar os serviços. Os volumes persistem dados locais; não use comandos que removam volumes.
+Instale as dependências travadas com `pnpm install --frozen-lockfile`. Se ainda não existirem, configure `.env` e `infrastructure/.env.local` a partir dos respectivos templates; não sobrescreva arquivos preenchidos e mantenha-os fora do Git. Consulte [ambiente de desenvolvimento](docs/development-environment.md) e [infraestrutura](infrastructure/README.md) para comandos e precauções com volumes persistentes.
 
 ## Comandos da API
 
 ```powershell
 pnpm --filter @movy/api dev
+pnpm --filter @movy/api migration:show
 pnpm --filter @movy/api migration:run
-pnpm --filter @movy/api typecheck
 pnpm --filter @movy/api lint
+pnpm --filter @movy/api typecheck
+pnpm --filter @movy/api build
 pnpm --filter @movy/api test
 pnpm --filter @movy/api test:integration
+pnpm audit
 ```
 
-`pnpm test` executa testes unitários e HTTP sem serviços externos. `test:integration` exige serviços reais em loopback, banco chamado exatamente `movy_test` e Redis DB 0; o preflight falha se a configuração faltar ou apontar para outro destino. O workflow `.github/workflows/ci.yml` configura serviços efêmeros PostgreSQL/PostGIS e Redis.
+`NODE_ENV` deve ser informado como `development`, `test` ou `production`; não existe fallback implícito. Produção exige TLS para PostgreSQL e Redis, senha Redis com pelo menos 32 caracteres e origens CORS HTTPS explícitas. Swagger é rejeitado/desabilitado em produção. Desenvolvimento/teste aceitam HTTP somente para loopback local.
 
-A API publica liveness em `/api/v1/health/live`, readiness em `/api/v1/health/ready` e Swagger em `/api/docs` fora de produção por padrão. Em produção, a documentação fica desabilitada salvo ativação explícita por `SWAGGER_ENABLED=true`. A readiness exige PostgreSQL e Redis disponíveis.
+Os testes unitários/HTTP não precisam dos serviços externos. Integração exige PostgreSQL local no banco `movy_test` e Redis DB 0; o preflight recusa destinos fora desses limites. Os health checks da API são `/api/v1/health/live` e `/api/v1/health/ready`; Swagger `/api/docs` fica disponível apenas fora de produção.
 
 ## Documentação
 
@@ -62,4 +56,4 @@ A API publica liveness em `/api/v1/health/live`, readiness em `/api/v1/health/re
 - [Status](docs/PROJECT_STATUS.md)
 - [Roadmap](docs/ROADMAP.md)
 
-A Fase 2 não começa automaticamente; depende do aceite da Fase 1 e de aprovação explícita.
+A Fase 2 depende do aceite da Fase 1 e de aprovação explícita.

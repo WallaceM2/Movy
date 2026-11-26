@@ -15,16 +15,17 @@ Este roadmap é técnico e não substitui descoberta de produto, operação, req
 
 **Estado:** implementação, validações locais reais e commits locais concluídos; aguarda revisão do proprietário e CI remoto. A Fase 1 permanece PARCIAL.
 
-- API modular NestJS, configuração, logs, exceções, health, versionamento URI e Swagger.
+- API modular NestJS, configuração fail-fast, logs, exceções, health, versionamento URI e Swagger fora de produção.
 - TypeORM, migration PostgreSQL/PostGIS, entidades, índices e integridade referencial.
 - Redis/BullMQ, outbox transacional, retry, leases, dead-letter e idempotência.
 - Autenticação por senha, sessão rotativa, RBAC e auditoria append-only.
 - Schema e regras do ledger de partidas dobradas, sem movimentação real.
 - Testes unitários/HTTP e integração real com PostgreSQL/PostGIS e Redis.
-- Docker Desktop e WSL operacionais; serviços MOVY passaram health check e reinicialização preservando dados.
+- PostgreSQL/PostGIS e Redis locais passaram health checks e testes de integração real; dados e volumes foram preservados.
 - Ciclo 04 corrigiu isolamento dos workers em teste, logs de erro 5xx e divergência entre entidades TypeORM e migrations. A revisão também adicionou migration e recuperação idempotente para jobs outbox ausentes; verificações de API e integrações reais passaram.
 - Auditoria completa do lockfile encontrou e corrigiu duas vulnerabilidades moderadas de dependências de desenvolvimento; `pnpm audit` passou depois dos overrides.
-- Repositório remoto está público por decisão do proprietário. Os commits revisados estão apenas em `main` local; execução de CI remoto depende de revisão e autorização separada para push.
+- Ciclo 07 exige `NODE_ENV` explícito, TLS de PostgreSQL/Redis e senha Redis forte em produção; CORS production aceita somente HTTPS e Swagger permanece desabilitado.
+- CI mantém auditorias de dependências de produção e do lockfile completo. Os testes locais passaram; execução de CI remoto depende de revisão e autorização separada para push.
 - Antes de produção, planejar retenção/alertas de dead-letter, backups e política de dados financeiros/LGPD. A reconciliação periódica de jobs ausentes já tem migration e teste de integração.
 
 ## Fase 2 — Identidade e domínio de mobilidade

@@ -41,11 +41,11 @@ People/Fleet, Service Areas em operação, Trips/Dispatch, localização em temp
 
 ## Comunicação e contratos
 
-- REST JSON usa URI versioning `/api/v1`; Swagger está em `/api/docs` em desenvolvimento/teste e fica desabilitado por padrão em produção. Ativação explícita exige `SWAGGER_ENABLED=true`.
+- REST JSON usa URI versioning `/api/v1`; Swagger está em `/api/docs` fora de produção. Em produção é sempre desabilitado e `SWAGGER_ENABLED=true` é rejeitado.
 - Global ValidationPipe transforma DTO, permite apenas campos declarados e rejeita extras.
 - Erros têm formato comum com request ID; exceções internas retornam mensagem genérica e log estruturado.
 - Pino gera logs JSON com redaction de Authorization, cookie, senha, refresh token, URL e query; o filtro 5xx só registra contexto e códigos de erro validados, sem serializar exceções de driver.
-- Em `NODE_ENV=production`, a configuração exige TLS em PostgreSQL e Redis. A lista CORS aceita apenas origens HTTP(S) explícitas, sem wildcard, duplicatas ou caminhos.
+- API e CLI de migrations exigem `NODE_ENV` explícito. Em produção, TLS em PostgreSQL e Redis é obrigatório; a API também exige senha Redis com pelo menos 32 caracteres. CORS aceita apenas origens HTTPS em produção. HTTP é limitado a loopback em desenvolvimento/teste.
 - Admin e site chamarão a mesma API. Não usar conexão direta ao banco nem credenciais de banco no browser.
 - WebSocket autenticado poderá ser introduzido quando houver eventos de viagem e regra de recuperação/replay aprovada.
 
@@ -97,7 +97,7 @@ People/Fleet, Service Areas em operação, Trips/Dispatch, localização em temp
 
 - OWASP ASVS 5.0 e API Security Top 10 orientam API; LGPD orienta finalidade, acesso e retenção.
 - `.env` e `infrastructure/.env.local` são ignorados pelo Git; os templates acompanhados pelo repositório deixam os valores secretos vazios.
-- Compose contém somente PostgreSQL/PostGIS e Redis com portas em loopback. No Ciclo 03, Docker Desktop/Engine foram iniciados e somente esses dois serviços MOVY subiram no projeto isolado `movy-cycle03`; health, conectividade, migration e persistência após reinício passaram. Os volumes foram preservados.
-- Workflow CI executa verificação de estrutura, instalação congelada, auditoria, lint, typecheck, build, testes locais e integração real. A primeira execução no GitHub continua pendente: há commits locais revisados, mas não houve push neste ciclo.
+- Compose define apenas PostgreSQL/PostGIS e Redis, publicados no loopback com volumes persistentes. Health checks, conectividade, migrations, testes de integração e preservação de dados foram verificados localmente.
+- Workflow CI executa verificação de estrutura, instalação congelada, auditoria de produção e completa, lint, typecheck, build, testes locais e integração real. A execução no GitHub continua pendente até autorização para push.
 - Backups, PITR, chaveamento, observabilidade de produção, região e RPO/RTO permanecem decisões operacionais.
 - Separar serviços só quando escala, disponibilidade ou responsabilidade justificarem a complexidade distribuída.

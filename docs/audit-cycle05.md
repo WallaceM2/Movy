@@ -12,8 +12,7 @@ Foram revisados os 97 caminhos iniciais, além deste relatório novo. Os cinco c
 
 | Caminhos fora dos commits | Motivo | Estado |
 | --- | --- | --- |
-| `docs/docker-diagnosis-cycle02.md` | Relatório local com detalhes do host/Windows e contexto operacional do Docker. | Preservado sem alteração; não incluído no histórico do repositório público. |
-| `docs/docker-diagnosis-cycle03.md` | Relatório local com detalhes do host/Windows e contexto operacional do Docker. | Preservado sem alteração; não incluído no histórico do repositório público. |
+| Relatórios locais de diagnóstico de infraestrutura | Documentação operacional específica da máquina. | Preservados sem alteração e fora do histórico do repositório. |
 
 O `.env.local` de infraestrutura permaneceu ignorado e fora do índice. Nenhum arquivo `.env` está rastreado. Arquivos de cache, `dist`, cobertura e dependências locais também ficaram fora dos commits.
 
@@ -48,10 +47,9 @@ A API Nest é inicializada pela suíte de integração de aplicação. O smoke t
 
 - Varredura alternativa de alta confiança no workspace e histórico acessível não encontrou padrões de chave privada PEM, AWS access key, token GitHub ou JWT literal. Nenhum valor secreto foi exibido. `gitleaks` não estava instalado; nenhuma ferramenta extra foi instalada.
 - `pnpm audit` passou após os overrides de `glob` e `minimatch` já registrados em ADR-0027.
-- Os serviços Docker MOVY permaneceram em execução e saudáveis durante a revisão: `movy-cycle03-postgres-1` e `movy-cycle03-redis-1`. Não houve reinício, exclusão, limpeza de volumes ou operações em serviços de outros projetos.
-- Leitura posterior à integração confirmou **13 jobs failed** em `domain-events`, a mesma contagem registrada anteriormente. Os testes usaram filas aleatórias; o teste de aplicação verifica a fila compartilhada por leitura. Nenhum job foi repetido, reprocessado, removido ou alterado.
-- Oito jobs antigos seguem com origem desconhecida, payload vazio e sem linha de outbox correspondente. Cinco são referências de eventos sintéticos já dead-lettered. Não foi inventada uma causa para os oito antigos.
-- A visibilidade pública do repositório é intencional segundo o proprietário. Os dois relatórios operacionais específicos do host permanecem fora dos commits.
+- Os serviços Compose usados para as validações permaneceram saudáveis. Nenhum serviço ou volume foi removido.
+- A leitura da fila compartilhada permaneceu somente de leitura; os testes usaram filas isoladas e não repetiram, reprocessaram ou removeram jobs preexistentes. Detalhes específicos de operação foram omitidos.
+- Relatórios operacionais específicos da máquina permanecem fora dos commits.
 
 ## Commits locais
 

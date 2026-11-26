@@ -4,15 +4,15 @@ Esta política inicial usa OWASP ASVS 5.0 para web/API, OWASP API Security Top 1
 
 ## Implementado na Fase 1
 
-- API e CLI de migration validam configuração sem imprimir valores de ambiente; ambos exigem TLS do PostgreSQL em produção e a API também exige TLS do Redis. JSON e form bodies da API têm limite de 16 KiB. DTOs transformam/allow-list campos e rejeitam extras.
+- API e CLI de migration exigem `NODE_ENV` explícito e validam configuração antes de abrir conexões. Em produção, ambas exigem TLS do PostgreSQL; a API também exige TLS e senha Redis com pelo menos 32 caracteres. Nenhum mecanismo de autenticação gerenciada de Redis está integrado. Erros de validação mostram nomes de variáveis e tipos de erro, nunca valores. JSON e form bodies da API têm limite de 16 KiB. DTOs transformam/allow-list campos e rejeitam extras.
 - Senhas são armazenadas com Argon2id. Não há cadastro/recuperação pública; contas de teste ou operação são provisionadas fora de endpoint público.
 - Access JWT expira em 15 minutos por padrão e inclui usuário e sessão. Cada chamada protegida confere sessão ativa e conta ativa no PostgreSQL.
 - Refresh token aleatório tem 256 bits, é armazenado somente como SHA-256, tem uso único e rotação. Reutilização de um token consumido revoga a sessão e sua família.
 - Limite de login é distribuído pelo Redis: até 10 tentativas por identidade e 30 por IP em 15 minutos. Redis indisponível bloqueia tentativas de autenticação com erro temporário; chaves são HMAC para não expor e-mails/IPs no Redis.
-- Papéis/permissões e guard de autorização existem no backend. A migration cria papéis base, mas não atribui papel privilegiado a usuário; provisionamento de administrador continua pendente.
+- Papéis/permissões e guard de autorização existem no backend. O guard é aplicado explicitamente com `@UseGuards(JwtAuthGuard, PermissionsGuard)` e `@RequirePermissions('permission:code')`. Rotas sem metadados de permissão passam pelo `PermissionsGuard`; portanto, endpoints de domínio futuros devem declarar permissões e proteção de autenticação explicitamente. O guard não substitui checagem de titularidade/escopo no serviço de domínio. A migration cria papéis base, mas não atribui papel privilegiado a usuário; provisionamento de administrador continua pendente.
 - Auditoria é inserida na mesma transação das operações de sessão e triggers recusam UPDATE/DELETE em `audit_events`.
 - Pino redige Authorization, cookies, senha, refresh token, URL e query; a aplicação não registra corpo de login. O filtro global de 5xx não reflete mensagens internas e não serializa erro do driver/SQL/parâmetros; o log limita-se a nome de erro validado e SQLSTATE com formato conhecido.
-- Swagger/OpenAPI fica desabilitado por padrão em produção; habilitação explícita exige `SWAGGER_ENABLED=true`.
+- Swagger/OpenAPI fica desabilitado em produção. `SWAGGER_ENABLED=true` é rejeitado em produção; fora dela, a documentação fica habilitada por padrão e pode ser desabilitada explicitamente.
 - O worker agenda revogação de sessões expiradas a cada cinco minutos com retry/backoff e chave de idempotência persistida.
 - Outbox mantém evento/payload imutáveis, reivindicação com lease, job ID estável, retry/dead-letter limitado, reconciliação periódica de jobs ausentes e efeito do consumidor na mesma transação do marcador de idempotência.
 
@@ -40,6 +40,8 @@ Esses controles são fundação técnica. Os testes de integração de autentica
 ## Autorização
 
 - Negar por padrão. RBAC concede capacidade geral, enquanto cada endpoint valida titularidade, papel, cidade/área, vínculo à viagem e estado do recurso.
+- O comportamento atual do `PermissionsGuard` é permissivo quando a rota não declara permissões; a autenticação também precisa ser anexada explicitamente. Rotas protegidas declaram ambos os guards e `@RequirePermissions(...)`. Testes HTTP exercitam esse contrato. Até que exista um mecanismo global de deny-by-default, nenhum endpoint de domínio deve ser criado sem esses metadados e guards.
+- A autorização por recurso ainda não foi definida. Ela deve ser decidida antes de implementar domínios de usuários, motoristas, viagens ou pagamentos; não inferir titularidade ou escopo a partir de IDs fornecidos pelo cliente.
 - Separar papéis de passageiro, motorista, suporte, operador e administrador. Elevação é explícita, temporária quando possível e auditada.
 - Não confiar em role, preço, saldo, motorista, cidade, status ou coordenada enviada pelo cliente sem validação de domínio no servidor.
 - A API administrativa usa a mesma camada de autorização e serviços de domínio; não existe bypass de banco pelo painel.
@@ -47,14 +49,14 @@ Esses controles são fundação técnica. Os testes de integração de autentica
 ## API e aplicação
 
 - Validar toda entrada com schemas allow-list, limites de tamanho, tipos, formatos e faixa numérica; usar queries parametrizadas.
-- TLS moderno em todas as conexões públicas e entre API/PostgreSQL/Redis em produção; a configuração rejeita `DATABASE_SSL=false` ou `REDIS_TLS=false` nesse ambiente. HSTS será configurado no domínio web quando ele existir. API usa Helmet e CORS allow-list; wildcard, duplicatas e origens com caminho são rejeitadas.
+- TLS moderno em todas as conexões públicas e entre API/PostgreSQL/Redis em produção; a configuração rejeita `DATABASE_SSL=false`, `REDIS_TLS=false` ou ausência de senha Redis nesse ambiente. CORS em produção aceita somente origens HTTPS explícitas; wildcard, duplicatas e origens com caminho são rejeitadas. HTTP é aceito apenas para `localhost`, loopback IPv4 ou IPv6 em desenvolvimento/teste. HSTS será configurado no domínio web quando ele existir. API usa Helmet e CORS allow-list.
 - Rate limit por conta, IP e operação sensível; limitar paginação, payload, conexões e custo de busca geográfica.
 - Chaves de idempotência para criação de viagens, transições financeiras e webhooks. Verificar assinatura, timestamp e replay dos webhooks quando forem introduzidos.
 - Implementar proteção contra BOLA, atribuição em massa, SSRF, injeção, abuso de fluxo de negócio, scraping e consumo inseguro de serviços externos.
 - Mensagens WebSocket têm autenticação, autorização por viagem, limites e validação de origem; nunca confiar que conhecer o id da sala seja autorização.
 - Dependências nativas e npm são fixadas por lockfile e atualizadas por revisão; bloquear dependências vulneráveis relevantes antes de release.
-- A auditoria completa do lockfile encontrou duas vulnerabilidades moderadas transitivas de desenvolvimento em `glob`/`minimatch`; overrides do pnpm usam versões corrigidas e `pnpm audit` não reporta vulnerabilidades conhecidas na revisão do Ciclo 05. Manter os overrides revisados quando Jest atualizar suas faixas.
-- A varredura local de alta confiança do Ciclo 05 não encontrou token GitHub, chave de nuvem, PEM ou JWT literal nos arquivos de trabalho ou histórico acessível; nenhum arquivo `.env` está rastreado. `gitleaks` não está instalado neste host e não foi instalado.
+- CI mantém auditoria separada de dependências de produção (`pnpm audit --prod`) e auditoria completa do lockfile (`pnpm audit`), incluindo ferramentas de desenvolvimento. Manter overrides transitivos revisados quando Jest atualizar suas faixas; não suprimir advisories sem justificativa documentada.
+- A varredura de padrões de alta confiança do Ciclo 05 não encontrou token GitHub, chave de nuvem, PEM ou JWT literal nos arquivos de trabalho ou histórico acessível; nenhum arquivo `.env` está rastreado. Esse tipo de busca não substitui scanner especializado; Gitleaks não faz parte da toolchain atual.
 
 ## Criptografia e segredos
 
@@ -87,10 +89,11 @@ Esses controles são fundação técnica. Os testes de integração de autentica
 - Backup só é considerado útil depois de uma restauração verificada, com checklist, métricas e responsável.
 - Plano de resposta a incidentes inclui triagem, contenção, preservação de evidências, avaliação de impacto, comunicação interna e avaliação de notificação regulatória/titulares.
 
-## Ferramentas locais
+## Configuração de desenvolvimento
 
-- Docker Desktop `4.100.1.247138` está instalado e operacional; Engine 29.9.3. O inventário inicial não tinha containers, imagens ou volumes, e somente os serviços Compose MOVY foram iniciados. Os volumes permanecem ativos; nenhum recurso foi removido.
-- `infrastructure/.env.local` contém credencial aleatória de desenvolvimento e está ignorado pelo Git. A fila BullMQ local mantém artefatos de jobs failed, preservados para inspeção. Nenhum segredo, ID ou payload foi incluído nos relatórios.
+- Use `.env.example` e `infrastructure/compose.env.template` como modelos; gere valores locais e mantenha arquivos preenchidos fora do Git.
+- A validação exige `NODE_ENV=development`, `test` ou `production`; não assume silenciosamente desenvolvimento. `.env.example` declara explicitamente `development`.
+- Os serviços locais podem usar Redis sem senha somente em desenvolvimento/teste. Produção exige senha com pelo menos 32 caracteres e TLS; autenticação gerenciada não está integrada.
 
 ## Referências
 
