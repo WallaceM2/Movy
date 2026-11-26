@@ -1,6 +1,22 @@
 # Segurança e privacidade
 
-Esta política inicial usa OWASP ASVS 5.0 para web/API, OWASP API Security Top 10 2023 para riscos de API e a linha estável documentada OWASP MASVS/MASTG para mobile. Revisar a versão vigente e adaptar controles antes de cada lançamento.
+Esta política inicial usa OWASP ASVS 5.0 para web/API, OWASP API Security Top 10 2023 para riscos de API e OWASP MASVS/MASTG para mobile. A aplicação móvel ainda não foi implementada. Revisar a versão vigente e adaptar controles antes de cada lançamento.
+
+## Implementado na Fase 1
+
+- API e CLI de migration validam configuração sem imprimir valores de ambiente; ambos exigem TLS do PostgreSQL em produção e a API também exige TLS do Redis. JSON e form bodies da API têm limite de 16 KiB. DTOs transformam/allow-list campos e rejeitam extras.
+- Senhas são armazenadas com Argon2id. Não há cadastro/recuperação pública; contas de teste ou operação são provisionadas fora de endpoint público.
+- Access JWT expira em 15 minutos por padrão e inclui usuário e sessão. Cada chamada protegida confere sessão ativa e conta ativa no PostgreSQL.
+- Refresh token aleatório tem 256 bits, é armazenado somente como SHA-256, tem uso único e rotação. Reutilização de um token consumido revoga a sessão e sua família.
+- Limite de login é distribuído pelo Redis: até 10 tentativas por identidade e 30 por IP em 15 minutos. Redis indisponível bloqueia tentativas de autenticação com erro temporário; chaves são HMAC para não expor e-mails/IPs no Redis.
+- Papéis/permissões e guard de autorização existem no backend. A migration cria papéis base, mas não atribui papel privilegiado a usuário; provisionamento de administrador continua pendente.
+- Auditoria é inserida na mesma transação das operações de sessão e triggers recusam UPDATE/DELETE em `audit_events`.
+- Pino redige Authorization, cookies, senha, refresh token, URL e query; a aplicação não registra corpo de login. O filtro global de 5xx não reflete mensagens internas e não serializa erro do driver/SQL/parâmetros; o log limita-se a nome de erro validado e SQLSTATE com formato conhecido.
+- Swagger/OpenAPI fica desabilitado por padrão em produção; habilitação explícita exige `SWAGGER_ENABLED=true`.
+- O worker agenda revogação de sessões expiradas a cada cinco minutos com retry/backoff e chave de idempotência persistida.
+- Outbox mantém evento/payload imutáveis, reivindicação com lease, job ID estável, retry/dead-letter limitado, reconciliação periódica de jobs ausentes e efeito do consumidor na mesma transação do marcador de idempotência.
+
+Esses controles são fundação técnica. Os testes de integração de autenticação/RBAC/rate limit/outbox foram executados com PostgreSQL/PostGIS e Redis reais (6 suítes, 28 testes aprovados no Ciclo 05). MFA administrativo, provisionamento seguro e processo de resposta operacional ainda faltam.
 
 ## Ameaças prioritárias
 
@@ -13,13 +29,13 @@ Esta política inicial usa OWASP ASVS 5.0 para web/API, OWASP API Security Top 1
 
 ## Autenticação e sessões
 
-- Decidir formalmente o provedor e os métodos de login antes de implementar. Não colocar segredo compartilhado dentro do app móvel; se OIDC for adotado, usar Authorization Code com PKCE para o cliente público.
-- Se houver senha, armazenar apenas hash adaptativo Argon2id com salt individual e parâmetros atualizados conforme OWASP; nunca criptografia reversível ou texto simples.
-- Access token curto; refresh token aleatório e opaco, salvo somente como hash/verificador no servidor, rotacionado a cada uso e revogável por sessão. Reutilização revoga a família de tokens e gera alerta.
-- App usa Keychain/Keystore por meio de armazenamento seguro nativo. Web usa cookie Secure, HttpOnly, SameSite e defesa CSRF adequada ao fluxo.
+- O login atual usa e-mail e senha na API local; não existe provedor de identidade externo. Se OIDC for adotado no futuro, usar Authorization Code com PKCE para clientes públicos e não distribuir segredo no app móvel.
+- Senhas usam Argon2id com salt individual; parâmetros atuais são 64 MiB, 3 iterações e paralelismo 1. Reavaliar custo em hardware representativo e calibrar sem reduzir o mínimo de segurança aprovado.
+- Access token HS256 curto; refresh token aleatório e opaco, salvo somente como hash/verificador no servidor, rotacionado a cada uso e revogável por sessão. Reutilização ou conta inativa revoga a sessão/família e gera auditoria/log sem token.
+- O endpoint refresh devolve a nova dupla de tokens para o cliente autenticado. Aplicações móveis deverão armazenar refresh token em Keychain/Keystore; aplicações web devem usar um BFF e sessão HttpOnly, sem persistir tokens em localStorage.
 - Sessões expiram no servidor, fazem rotação após autenticação/reautenticação e suportam encerramento remoto.
-- Painel administrativo exige MFA resistente a phishing quando disponível, reautenticação para ação de alto risco e prazo de sessão menor.
-- Respostas de login e recuperação não revelam se telefone/e-mail existe; limites e espera progressiva reduzem enumeração e brute force.
+- MFA, recuperação de conta e verificação de identidade ainda não foram implementadas; não expor o painel administrativo até esses fluxos e o provisionamento inicial estarem aprovados.
+- Respostas de login não distinguem conta ausente, senha incorreta ou conta inativa; limites distribuídos reduzem enumeração e brute force.
 
 ## Autorização
 
@@ -31,24 +47,26 @@ Esta política inicial usa OWASP ASVS 5.0 para web/API, OWASP API Security Top 1
 ## API e aplicação
 
 - Validar toda entrada com schemas allow-list, limites de tamanho, tipos, formatos e faixa numérica; usar queries parametrizadas.
-- TLS moderno em todas as conexões públicas; HSTS no domínio web. Definir CORS para origens permitidas, CSP e cabeçalhos seguros.
+- TLS moderno em todas as conexões públicas e entre API/PostgreSQL/Redis em produção; a configuração rejeita `DATABASE_SSL=false` ou `REDIS_TLS=false` nesse ambiente. HSTS será configurado no domínio web quando ele existir. API usa Helmet e CORS allow-list; wildcard, duplicatas e origens com caminho são rejeitadas.
 - Rate limit por conta, IP e operação sensível; limitar paginação, payload, conexões e custo de busca geográfica.
 - Chaves de idempotência para criação de viagens, transições financeiras e webhooks. Verificar assinatura, timestamp e replay dos webhooks quando forem introduzidos.
 - Implementar proteção contra BOLA, atribuição em massa, SSRF, injeção, abuso de fluxo de negócio, scraping e consumo inseguro de serviços externos.
 - Mensagens WebSocket têm autenticação, autorização por viagem, limites e validação de origem; nunca confiar que conhecer o id da sala seja autorização.
 - Dependências nativas e npm são fixadas por lockfile e atualizadas por revisão; bloquear dependências vulneráveis relevantes antes de release.
+- A auditoria completa do lockfile encontrou duas vulnerabilidades moderadas transitivas de desenvolvimento em `glob`/`minimatch`; overrides do pnpm usam versões corrigidas e `pnpm audit` não reporta vulnerabilidades conhecidas na revisão do Ciclo 05. Manter os overrides revisados quando Jest atualizar suas faixas.
+- A varredura local de alta confiança do Ciclo 05 não encontrou token GitHub, chave de nuvem, PEM ou JWT literal nos arquivos de trabalho ou histórico acessível; nenhum arquivo `.env` está rastreado. `gitleaks` não está instalado neste host e não foi instalado.
 
 ## Criptografia e segredos
 
 - Tráfego externo usa TLS. Banco, cache, backups e objetos persistentes usam criptografia gerenciada em repouso em ambiente implantado.
 - Chaves de produção ficam em KMS/secret manager, com rotação, controle de acesso e auditoria. Dados de identificação que precisem busca podem usar hash determinístico separado e chaveado para pesquisa, mantendo o valor original cifrado quando necessário.
-- Segredos não ficam em Git, app mobile, bundle web, imagem, log, issue ou documentação. Arquivos de ambiente locais entram no gitignore; arquivos de exemplo não contêm segredos reutilizáveis.
+- Segredos não ficam em Git, app mobile, bundle web, imagem, log, issue ou documentação. Arquivos de ambiente locais entram no gitignore; templates acompanhados pelo repositório deixam valores secretos em branco.
 - No mínimo, separar chaves e credenciais entre desenvolvimento, homologação e produção. Nenhum segredo real foi criado nesta fase.
 
 ## Auditoria e observabilidade
 
 - Registrar ator, ação, alvo, resultado, instante e request/trace id para alterações administrativas, autenticação relevante, estados de viagem e postagens financeiras.
-- Trilha de auditoria é append-only no papel de runtime e protegida contra acesso indevido. A retenção e proteção contra adulteração serão definidas com a operação.
+- Trilha de auditoria tem trigger append-only no schema. Separar owner/migrator e runtime com privilégios mínimos em produção; triggers não substituem controle de permissões do banco. Retenção e cópia inviolável serão definidas com a operação.
 - Não registrar senhas, bearer tokens, refresh tokens, códigos OTP, dados de pagamento, documentos ou coordenadas exatas. Aplicar filtragem em logs, traces e erros.
 - Alertar sobre falha repetida de login, reutilização de refresh token, alterações de papel, falha de balanceamento, reconciliação e fila com atraso.
 
@@ -56,18 +74,23 @@ Esta política inicial usa OWASP ASVS 5.0 para web/API, OWASP API Security Top 1
 
 - Mapear finalidade, categoria, base legal, controlador/operador, compartilhamentos, região e retenção de cada campo; consentimento não será assumido como base universal.
 - Coletar localização somente quando necessário para a função claramente informada, solicitar permissão no momento correto e limitar o uso e retenção.
-- Disponibilizar processo para confirmar tratamento, acesso, correção, portabilidade, oposição e exclusão/anonymização quando legalmente aplicável.
+- Disponibilizar processo para confirmar tratamento, acesso, correção, portabilidade, oposição e exclusão/anonimização quando legalmente aplicável.
 - Separar dados que precisam ser retidos por obrigação de dados que podem ser removidos; ledger financeiro imutável deve evitar PII e usar referência pseudonimizada.
 - Manter inventário de tratamento, contratos com operadores, canal de privacidade, avaliação de risco/impacto e procedimentos de incidente.
 - Antes de produção, validar bases legais, políticas, retenção e prazos de comunicação de incidentes com assessoria especializada. Esta documentação técnica não substitui parecer jurídico.
 
 ## Backup e recuperação
 
-- Backups completos e incrementais com criptografia, acesso restrito, cópia fora da conta/região operacional e proteção contra exclusão/acesso indevido.
+- Nenhum backup operacional foi configurado nesta fase. Antes de produção, configurar backups completos/incrementais com criptografia, acesso restrito, cópia fora da conta/região operacional e proteção contra exclusão/acesso indevido.
 - PostgreSQL com recuperação ponto no tempo. Redis é cache/fila operacional; dados de negócio precisam sobreviver ao Redis e tarefas críticas precisam ser reconstruíveis.
 - Definir RPO/RTO por serviço antes de produção e testar restauração regularmente em ambiente isolado.
 - Backup só é considerado útil depois de uma restauração verificada, com checklist, métricas e responsável.
 - Plano de resposta a incidentes inclui triagem, contenção, preservação de evidências, avaliação de impacto, comunicação interna e avaliação de notificação regulatória/titulares.
+
+## Ferramentas locais
+
+- Docker Desktop `4.100.1.247138` está instalado e operacional; Engine 29.9.3. O inventário inicial não tinha containers, imagens ou volumes, e somente os serviços Compose MOVY foram iniciados. Os volumes permanecem ativos; nenhum recurso foi removido.
+- `infrastructure/.env.local` contém credencial aleatória de desenvolvimento e está ignorado pelo Git. A fila BullMQ local mantém artefatos de jobs failed, preservados para inspeção. Nenhum segredo, ID ou payload foi incluído nos relatórios.
 
 ## Referências
 
@@ -78,3 +101,5 @@ Esta política inicial usa OWASP ASVS 5.0 para web/API, OWASP API Security Top 1
 - [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
 - [Lei Geral de Proteção de Dados](https://planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm)
 - [ANPD — comunicação de incidentes](https://www.gov.br/anpd/pt-br/canais_atendimento/agente-de-tratamento/comunicado-de-incidente-de-seguranca-cis)
+- [Docker Desktop security announcements](https://docs.docker.com/security/security-announcements/)
+- [Docker Desktop release notes](https://docs.docker.com/desktop/release-notes/)

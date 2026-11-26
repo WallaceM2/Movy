@@ -1,78 +1,67 @@
-# Modelo inicial de dados
+# Modelo de dados da Fase 1
 
-Este é um desenho lógico para revisão. Não é uma migração aplicada nem uma promessa de schema completo. As primeiras migrações serão criadas na Fase 1 após fechar requisitos e retenção.
+O schema abaixo é criado por migrations versionadas do backend. A migration inicial cria os domínios-base e a migration de reconciliação adiciona o controle de verificação dos jobs outbox. As tabelas de viagens, veículos, pagamentos e perfis operacionais detalhados ainda não existem. A migration inicial ativa PostGIS; a API usa `synchronize: false` e alterações futuras devem ser novas migrations versionadas.
 
-## Entidades e relações
+## Entidades e relações implantadas
 
-- users 1:1 driver_profiles; users N:N roles por user_roles; users 1:N auth_sessions.
-- users 1:N vehicles; driver_profiles N:N vehicles por driver_vehicles.
-- service_areas 1:N trips; users 1:N trips como passageiro; driver_profiles 1:N trips como motorista.
-- trips 1:N trip_events e 1:N trip_locations.
-- users 1:N ledger_accounts; ledger_transactions 1:N ledger_entries; ledger_accounts 1:N ledger_entries.
-- Agregados de domínio, como trips e ledger_transactions, 1:N outbox_events quando a operação gera eventos.
+| Entidade | Relações e integridade |
+| --- | --- |
+| `users` | UUID; e-mail normalizado em minúsculas pela aplicação; índice único em `lower(email)`; hash Argon2id; estado pending/active/disabled. |
+| `user_profiles` | Relação 1:1 com usuário; tipos passenger/driver/operator; sem documentos ou dados pessoais extras. |
+| `roles`, `permissions` | Catálogo de papéis/permissões; migration cria passenger, driver, operator, support_agent e platform_admin com grants mínimos, sem conceder papel a usuário. Entidades refletem `created_at` de roles. |
+| `user_roles`, `role_permissions` | Relações N:N com chaves primárias compostas e FKs; papel inativo não concede permissões. |
+| `auth_sessions` | Uma sessão associada a usuário, com família, expiração, revogação e hash HMAC opcional do IP; não armazena o IP bruto. |
+| `refresh_tokens` | FK da sessão; hash SHA-256 único; expiração, consumo e revogação; tokens em texto claro nunca persistidos. |
+| `audit_events` | Ator UUID sem FK para preservar trilha, tipo de evento, recurso, request ID, origem e metadata JSONB limitada a objeto. Trigger rejeita UPDATE/DELETE. |
+| `user_locations` | Uma última posição por usuário em `geography(Point,4326)`, accuracy, instante e `updated_at`; índice GiST. Não há histórico nem dados sem consentimento. |
+| `service_areas` | Município/UF e limite `geometry(MultiPolygon,4326)`; GiST, validação ST_IsValid, `created_at` e desativado por padrão. Nenhum polígono fictício foi inserido. |
+| `currencies` | Código uppercase de três letras, unidade mínima e estado ativo; BRL com duas casas mínimas é a única moeda inicial. FKs impedem moedas não cadastradas e a escala fica imutável quando referenciada pelo ledger. |
+| `ledger_accounts` | Código, nome, tipo contábil, moeda referenciada, pai opcional, ativo e `created_at`; moeda de conta não pode divergir de lançamentos publicados. |
+| `ledger_transactions` | Chave idempotente única, moeda, estado draft/posted, descrição opcional e uma reversão por original. Publicado é imutável. |
+| `ledger_entries` | Conta, lado debit/credit e BIGINT positivo em unidade mínima; FKs restritivas, moeda alinhada e soma balanceada por trigger diferível antes do commit. |
+| `outbox_events` | Evento com `event_key` idempotente e payload JSONB imutável; timestamps de disponibilidade, enqueue, última verificação da fila, processamento e dead-letter; tentativas e lease de relay. |
+| `processed_queue_events` | PK composta por evento e consumer; escrita na mesma transação do efeito para deduplicar entregas BullMQ. |
+| `processed_queue_jobs` | Chave composta por job/idempotency key e consumer; garante execução do trabalho transacional uma vez. |
 
-## Tabelas lógicas
+## Índices criados
 
-| Entidade | Conteúdo principal | Relações e regras |
-| --- | --- | --- |
-| users | Identidade interna, contatos normalizados, estado e datas | UUID; e-mail/telefone únicos quando presentes; desativação/anonimização conforme regra de retenção. |
-| auth_sessions | Hash do refresh token, família, dispositivo, validade e revogação | FK para users; tokens brutos não são persistidos; rotação detecta reutilização. |
-| roles, permissions, user_roles | Papéis administrativos e operacionais e permissões | N:N; concessão administrativa auditada; autorização por recurso permanece obrigatória. |
-| driver_profiles | Estado de cadastro/verificação e dados operacionais mínimos | Um perfil por user; documentos sensíveis devem ficar fora de logs e ter política própria. |
-| vehicles, driver_vehicles | Veículos e vínculo com motorista | Placa normalizada única conforme escopo legal/operacional; vínculos com período e estado. |
-| service_areas | Área de serviço, município e estado operacional | geometry(MultiPolygon, 4326), validação de geometria e índice GiST. |
-| trips | Passageiro, motorista, área, estado, origem/destino e snapshot de cotação | Origem/destino geography(Point, 4326); moeda e preço cotado preservados como snapshot. |
-| trip_events | Histórico ordenado de estados, autor e instante | Append-only; trip_id + sequência únicos; sem editar evento para corrigir histórico. |
-| driver_presence | Última posição, disponibilidade, precisão e instante de atualização | Uma linha por motorista; atualização de baixa latência; expiração/retensão explícita. |
-| trip_locations | Pontos de uma viagem, ator, sequência, precisão e instante | Acesso limitado à viagem; retenção e eventual particionamento por tempo definidos por volume e privacidade. |
-| ledger_accounts | Contas de sistema e de titulares por moeda | Tipo contábil; conta de sistema pode não ter user; conta ativa controla moeda. |
-| ledger_transactions | Operação de negócio, moeda, idempotência e instante de publicação | Uma moeda por transação; uma reversão por original; status publicado não volta para rascunho. |
-| ledger_entries | Linhas de débito/crédito com valor positivo em unidade mínima | FK para transação e conta; pelo menos duas linhas; soma de débitos = soma de créditos por moeda. |
-| ledger_account_balances | Projeção operacional de saldo, versão e atualização | Derivada e reconciliável; nunca é a fonte contábil. |
-| audit_events | Ator, ação, recurso, resultado, request/trace id e instante | Append-only, minimizada e acessível somente a papéis autorizados. |
-| outbox_events | Evento de domínio pendente para workers/fan-out | Gravado dentro da transação que alterou o domínio; tentativas e publicação rastreáveis. |
+- `users`: único em `lower(email)`.
+- `user_roles`: índice por role; PK composta por user/role. `role_permissions`: PK composta por role/permission.
+- `auth_sessions`: índice parcial por usuário/expiração para sessões não revogadas.
+- `refresh_tokens`: hash único e índice por sessão.
+- `audit_events`: timestamp descendente e ator/timestamp.
+- `user_locations.location` e `service_areas.boundary`: GiST; localização também indexa captured_at; service area indexa active parcial.
+- `ledger_accounts`: code único e parent; `ledger_transactions`: idempotency key única, status/created_at e reversal_of único/parcial.
+- `ledger_entries`: transaction_id e account_id/transaction_id.
+- `outbox_events`: `event_key` única; índice parcial por disponibilidade/created/id para eventos ainda não enviados; índice parcial pela última verificação para reconciliar eventos enfileirados ainda não processados/dead-letter.
+- `processed_queue_events` e `processed_queue_jobs`: chaves primárias compostas usadas como barreira idempotente.
 
-## Índices
+## Garantias do ledger
 
-- GiST em service_areas.boundary, driver_presence.location e trip_locations.location. Para queries por janela temporal, combinar índice espacial com B-tree de timestamp ou particionar após medir o volume.
-- B-tree em trips(status, created_at), trips(rider_id, created_at DESC), trips(driver_id, created_at DESC) e service_areas(status).
-- Índices únicos parciais para contatos quando não nulos, identidade/placa normalizada conforme escopo definido e apenas uma viagem ativa por passageiro/motorista.
-- UNIQUE em trip_events(trip_id, sequence), trip_locations(trip_id, actor_id, sequence), ledger_transactions(operation_key) e ledger_entries(transaction_id, line_number).
-- Índice parcial na outbox para eventos não publicados, ordenado por occurred_at.
-- GIN só em JSONB com consultas e campos previamente identificados; não indexar payload arbitrário por padrão.
-- BRIN por timestamp pode ajudar tabelas append-only volumosas e naturalmente ordenadas, depois de validar com plano de execução.
+- Um lançamento é uma linha com moeda da transação e valor positivo `BIGINT`; valores decimais ou ponto flutuante não são aceitos.
+- A transação só pode ser marcada `posted` se tiver ao menos dois lançamentos, total debit = total credit, moeda cadastrada/ativa igual em todas as contas e contas ativas.
+- A validação é um constraint trigger PostgreSQL `DEFERRABLE INITIALLY DEFERRED`, portanto verifica o estado final no commit.
+- Na validação de publicação, o banco bloqueia a moeda ativa e as contas referenciadas em ordem determinística com `FOR SHARE`; criação/alteração de lançamento também protege a leitura da moeda da conta. Isso serializa a publicação com mudanças simultâneas de classificação. O teste concorrente está preparado, mas depende do PostgreSQL real.
+- UPDATE/DELETE de transação publicada e INSERT/UPDATE/DELETE de suas linhas são recusados. Nome, código, tipo, moeda e conta pai de uma conta referenciada por lançamento publicado também ficam imutáveis; a conta pode ser inativada para novos lançamentos.
+- Reversão aponta a transação original, é única, deve referenciar original postada na mesma moeda e espelhar exatamente valores/contas com lados opostos.
+- Valores inteiros `amount_minor` usam o expoente `currencies.minor_unit`; alterar unidade mínima com contas ou transações referenciando a moeda é recusado pelo banco.
+- Chave idempotente é única. Repetição de comando não pode publicar uma segunda operação.
+- Scheduler persiste o evento de expiração de sessão em transação PostgreSQL. Relay reivindica com lease e `SKIP LOCKED`, publica com BullMQ `jobId=eventId`, usa backoff e marca dead-letter após o limite configurado.
+- A migration de reconciliação adiciona `queue_checked_at`. Para evento enfileirado sem conclusão, o relay consulta o ID estável a cada cinco minutos e re-enfileira só se o job estiver ausente; estado failed terminal marca dead-letter no PostgreSQL sem alterar o job Redis. Jobs existentes são apenas consultados.
+- Consumidor busca o evento por ID no banco; não confia em payload enviado pela fila. A chave composta `(event_id, consumer_name)`, efeitos, auditoria e `processed_at` confirmam ou revertem juntos.
+- Chave, tipo, payload e `created_at` não podem ser alterados; outbox não pode ser excluído. Atualizações de entrega e tentativas são limitadas por trigger.
+- Migration e testes do schema não criam contas financeiras reais, saldo, tarifas, cobrança ou integração externa. Ainda não existe serviço de posting.
+- Schema migration é forward-only. Corrigir schema aplicado requer migration compensatória revisada; não executar downgrade destrutivo.
 
-## Restrições de integridade
+## Limites transacionais e exclusões
 
-### Viagens e geografia
+Operações de sessão e auditoria são gravadas na mesma transação PostgreSQL. O worker registra a chave idempotente e altera sessões/tokens expirados/auditoria na mesma transação; falha reverte ambos, permitindo retry.
 
-- FK com política de exclusão restritiva para eventos, viagens e registros financeiros; contas são desativadas ou desidentificadas conforme obrigações de retenção, não removidas em cascata.
-- CHECK de latitudes/longitudes, precisão positiva, timestamps coerentes e estados conhecidos.
-- Estados da viagem avançam por transições válidas na aplicação/serviço de domínio e são registrados no mesmo commit que trip_events e outbox.
-- O índice parcial de viagem ativa impede solicitações concorrentes incompatíveis para o mesmo passageiro ou motorista.
-- Coordenadas sempre usam SRID 4326 e ordem longitude/latitude na conversão de entrada. A API rejeita pontos fora da área habilitada.
+Usuários são desativados em vez de removidos por fluxo normal. FKs de perfil/sessão/localização permitem cascade apenas no ciclo de identidade; ledger usa RESTRICT; auditoria mantém actor UUID sem cascade. Definir política de retenção e anonimização com privacidade antes de produção.
 
-### Ledger de partidas dobradas
+## Papéis e migrações
 
-- Valores são BIGINT positivos na menor unidade da moeda, como centavos de BRL; nunca FLOAT/DOUBLE e nunca soma em ponto flutuante.
-- Cada ledger_transaction tem uma currency ISO-4217 e cada ledger_entry referencia uma ledger_account da mesma moeda. Conversão cambial, se existir no futuro, é explícita e compensada por contas de clearing em transações balanceadas.
-- A rotina de publicação exige estado draft, chave idempotente, ao menos dois lançamentos, contas válidas e soma de débitos igual à soma de créditos. A publicação e atualização da projeção de saldo acontecem numa transação PostgreSQL com linhas de conta bloqueadas em ordem determinística.
-- Usar constraint trigger diferível ou uma única rotina de postagem com privilégios restritos para rejeitar transação não balanceada ao commit. A implementação deve escolher e testar uma estratégia que cubra também escritas concorrentes.
-- A aplicação de runtime não recebe permissão para alterar/excluir lançamentos publicados. Triggers e privilégios impedem UPDATE/DELETE; correção é nova transação inversa com reversal_of_id único.
-- operation_key única torna o comando repetido idempotente. O resultado persistido é retornado ao retry em vez de lançar novamente.
-- A projeção de saldos é atualizada atomicamente com a postagem, mas pode ser reconstruída e conciliada a partir dos ledger_entries. Qualquer divergência suspende operações dependentes e gera alerta/auditoria.
-- Nenhuma credencial de pagamento ou dado de cartão entra nessas tabelas.
-
-## Plano espacial e retenção
-
-Use geography para distâncias e proximidade geodésica de coordenadas GPS; use geometry para polígonos operacionais e operações planares adequadas. Use ST_DWithin/ST_Intersects com índices GiST e validar os planos com EXPLAIN ANALYZE em dados representativos antes de definir limites de busca.
-
-Guardar apenas a posição corrente necessária para disponibilidade. Durante viagem ativa, armazenar atualizações necessárias a segurança/operação; definir prazo de retenção, agregação e exclusão com a responsável de privacidade antes de piloto. Não copiar coordenadas para logs, analytics ou fila se um id de viagem for suficiente.
-
-## Migrações e papéis
-
-- Habilitar PostGIS em migração controlada, não por comportamento implícito da imagem.
-- Separar owner/migrator, aplicação runtime, worker e leitura administrativa; credenciais diferentes e privilégio mínimo.
-- Aplicar migrations com lock e trilha de versão. Não executar schema sync automático em produção.
-- Preservar compatibilidade com versões da API durante rollouts; usar expansão, deploy e contração para alterações grandes.
-- Backup com PITR e ensaio de restauração são requisito de produção; parâmetros RPO/RTO ainda pendentes.
+- PostGIS é habilitado em migration; a imagem Docker não é tratada como aplicação de schema.
+- Desenvolvimento usa um usuário local do Compose. Produção deve separar owner/migrator e runtime, com credenciais distintas e privilégio mínimo.
+- `DATABASE_URL`, `DATABASE_SSL`, pool e segredo permanecem em ambiente local/secret manager, fora de Git.
+- Backup, PITR, restauração, RPO e RTO não foram configurados; são pendências de produção.

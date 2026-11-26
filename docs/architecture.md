@@ -1,95 +1,103 @@
-# Arquitetura inicial
+# Arquitetura da MOVY
 
 ## Princípios
 
-- Um monorepo versiona apps, API, bibliotecas e infraestrutura local.
-- A primeira implantação da API será um monólito modular NestJS, com fronteiras explícitas e uma autoridade transacional no PostgreSQL.
-- Apps chamam a API. Nenhum app, site, painel ou worker acessa tabelas de domínio diretamente.
-- PostgreSQL é a fonte de verdade transacional. Redis mantém estado temporário e filas; falhas ou limpeza de cache não podem apagar fatos de negócio.
-- Pacotes compartilhados têm escopo pequeno e dependências de domínio apontam para dentro.
-- Localização e informações financeiras recebem controles de acesso, retenção e auditoria próprios.
+- Um monorepo versiona apps, API, pacotes, infraestrutura e documentação.
+- API inicial é um monólito modular NestJS/TypeScript; PostgreSQL é autoridade transacional.
+- Clientes chamam a API; nenhum painel, site ou worker acessa tabelas de domínio por conta própria.
+- Redis mantém rate limits e filas. Perder/cachear Redis não pode apagar fatos do domínio.
+- Segredos chegam por ambiente/secret manager; nenhum segredo real entra em Git ou bundle.
+- Localização, identidade, auditoria e financeiro recebem fronteiras e retenção específicas.
 
-## Visão de componentes
+## Componentes
 
-    Mobile Expo / React Native ─┐
-    Painel Next.js ──────────────┼── HTTPS REST /v1 ──> API NestJS modular ──> PostgreSQL 18 + PostGIS
-    Site Next.js ────────────────┘                           │                         ▲
-                                                            ├── outbox / jobs ──> Redis + BullMQ
-                                                            ├── WebSocket ──────> Mobile
-                                                            └── workers ─────────────────┘
+```text
+Mobile Expo/React Native ─┐
+Painel Next.js ────────────┼── HTTPS REST /api/v1 ──> NestJS modular ──> PostgreSQL 18 + PostGIS 3.7
+Site Next.js ──────────────┘                              │                      ▲
+                                                         ├── Redis 8.2 + BullMQ 6
+                                                         └── Worker de expiração de sessão
 
-    Pacotes TS compartilhados: validação, schemas de contrato, cliente tipado,
-    design system e núcleo financeiro sem I/O.
+Pacotes TypeScript: shared, validation, api-client, design-system, config, financial-core
+```
 
-Redis pub/sub pode distribuir eventos efêmeros entre instâncias WebSocket. O fluxo confiável de trabalho usa outbox e BullMQ; o PostgreSQL continua sendo a referência dos estados de negócio.
+Apps web/mobile existem como esqueletos sem telas e sem dependências instaladas. Nesta fase não há WebSocket, provider externo, pagamento nem fluxo de viagem.
 
-## Limites dos módulos
+## Módulos backend
 
-O backend começa como um único deploy com módulos internos. Os nomes abaixo são fronteiras de domínio, não serviços independentes:
+### Ativos na Fase 1
 
-- **Identity and Access:** contas, sessões, papéis, permissões e escopos.
-- **People and Fleet:** perfil do motorista, verificação, veículos e vínculo com usuário.
-- **Service Areas:** áreas operacionais e configuração geográfica.
-- **Trips and Dispatch:** solicitações, atribuição, ciclo de estados e eventos da viagem.
-- **Location:** presença atual, atualizações da viagem, busca geoespacial e política de retenção.
-- **Pricing:** cotação e snapshot de regras aplicadas à viagem.
-- **Financial Ledger:** contas, transações e lançamentos contábeis; sem integração financeira nesta fase.
-- **Notifications:** comandos assíncronos de envio por adaptadores a definir posteriormente.
-- **Administration and Audit:** ações privilegiadas, consultas administrativas e trilha de auditoria.
+- **Configuration:** Joi valida ambiente antes do bootstrap; configuração inválida encerra inicialização.
+- **Health:** `/api/v1/health/live` mede processo; `/ready` verifica PostgreSQL e Redis sem revelar detalhes da falha.
+- **Identity and Access:** usuários, perfis, papéis/permissões, Argon2id, sessões JWT/refresh, limitação distribuída por Redis e guards.
+- **Audit:** grava eventos na mesma transação da ação; trigger do banco impede UPDATE/DELETE.
+- **Queues/Outbox:** evento de expiração de sessão é criado no PostgreSQL; relay com leases e `FOR UPDATE SKIP LOCKED` entrega à BullMQ com job ID estável. Consumidor grava idempotência, efeitos e conclusão numa transação; falhas têm retry limitado e dead-letter persistido.
+- **Ledger foundation:** entidades, migration e validação pura; sem endpoint de posting, movimento ou regra comercial.
+- **Database:** entidades TypeORM e migrations PostgreSQL/PostGIS; `synchronize:false` em todos os ambientes.
 
-Cada módulo possui regras e interfaces próprias. Dependências circulares e gravações diretas nas tabelas de outro módulo devem ser evitadas; eventos internos e serviços de aplicação fazem a coordenação.
+### Próximos domínios, ainda inexistentes
 
-## Comunicação entre módulos e clientes
+People/Fleet, Service Areas em operação, Trips/Dispatch, localização em tempo real, Pricing, Notifications e Administration. Estes nomes indicam fronteiras candidatas, não funcionalidades já disponíveis.
 
-- REST JSON versionada em /v1 para comandos e leituras duráveis. Contratos terão documentação OpenAPI.
-- packages/validation contém validações compartilháveis nos limites de entrada; packages/api-client contém o cliente tipado gerado do contrato publicado.
-- WebSocket autenticado fornece eventos de baixa latência para a viagem ativa. Depois de reconectar, o cliente recupera o snapshot por REST usando cursor/versão de evento.
-- O painel Next.js chama a mesma API, com autorização administrativa explícita. Não usa credenciais ou conexão SQL.
-- Workers recebem identificadores e payloads mínimos. A leitura do domínio e a autorização acontecem no backend.
+## Comunicação e contratos
+
+- REST JSON usa URI versioning `/api/v1`; Swagger está em `/api/docs` em desenvolvimento/teste e fica desabilitado por padrão em produção. Ativação explícita exige `SWAGGER_ENABLED=true`.
+- Global ValidationPipe transforma DTO, permite apenas campos declarados e rejeita extras.
+- Erros têm formato comum com request ID; exceções internas retornam mensagem genérica e log estruturado.
+- Pino gera logs JSON com redaction de Authorization, cookie, senha, refresh token, URL e query; o filtro 5xx só registra contexto e códigos de erro validados, sem serializar exceções de driver.
+- Em `NODE_ENV=production`, a configuração exige TLS em PostgreSQL e Redis. A lista CORS aceita apenas origens HTTP(S) explícitas, sem wildcard, duplicatas ou caminhos.
+- Admin e site chamarão a mesma API. Não usar conexão direta ao banco nem credenciais de banco no browser.
+- WebSocket autenticado poderá ser introduzido quando houver eventos de viagem e regra de recuperação/replay aprovada.
 
 ## Autenticação e autorização
 
-- Fluxo de identidade ainda será escolhido; não há provedor externo configurado. Se OIDC for adotado, o app móvel usa Authorization Code com PKCE e não contém client secret.
-- A proposta é access token curto, refresh token opaco rotativo com verificador armazenado no servidor e revogação por sessão/dispositivo.
-- No app móvel, tokens persistentes ficam em armazenamento seguro nativo. Na web, sessão em cookie Secure, HttpOnly e SameSite com proteção CSRF.
-- Painel exige MFA e sessão de curta duração. Operações administrativas de risco exigem confirmação adicional.
-- RBAC define capacidades amplas; toda leitura ou escrita verifica também vínculo com o recurso, cidade/área e estado da viagem. A autorização é negada por padrão.
+- Login atual usa e-mail e senha; não há cadastro público, recuperação, OIDC ou MFA.
+- Argon2id produz hash de senha. Access JWT curto contém subject e session ID; cada chamada protegida verifica sessão/usuário ativos no PostgreSQL.
+- Refresh token opaco de 256 bits é armazenado como SHA-256, rotacionado em cada uso e revogável. Reutilização ou conta inativa revoga a sessão.
+- Rate limit Redis usa HMAC de IP e e-mail; limites por IP e identidade impedem tentativas excessivas sem colocar identificadores brutos nas chaves.
+- `RequirePermissions` e `PermissionsGuard` validam as permissões atribuídas a papéis ativos. Autorização de recurso/tenant/cidade continuará obrigatória em futuros módulos.
+- Token de cliente móvel deve ser guardado em Keychain/Keystore. Aplicação web futura deve usar BFF/cookie HttpOnly e nunca localStorage.
 
-## Banco de dados e localização
+## PostgreSQL, PostGIS e transações
 
-- PostgreSQL 18 fornece transações, chaves estrangeiras, unicidade e integridade.
-- PostGIS 3.7 modela pontos como geography(Point, 4326) e áreas como geometry(MultiPolygon, 4326). Índices GiST são usados para proximidade e contenção.
-- A presença corrente pode ter uma linha por motorista. Posições detalhadas de viagem são minimizadas, isoladas por viagem e sujeitas a retenção curta e aprovada.
-- Redis GEO pode ser um índice de busca efêmero para candidatos; o registro atual no PostgreSQL continua sendo referência e o cache pode ser reconstruído.
-- Mudanças no estado da viagem são acompanhadas por trip_events append-only com sequência para auditoria e recuperação.
+- TypeORM 1.1.3 acessa PostgreSQL 18; PostGIS 3.7 habilitado por migration.
+- Migrations versionadas criam identidade, RBAC, sessões, audit events, user location corrente, service areas, schema de ledger, outbox, tabelas de idempotência e reconciliação da fila.
+- Índices únicos, FKs, CHECK, GiST e triggers cobrem integridade espacial, audit append-only e ledger.
+- Operações que mudam identidade/sessão e sua auditoria compartilham uma transação TypeORM.
+- Migration é forward-only; mudanças aplicadas requerem compensação revisada. Não executar `synchronize` ou downgrade destrutivo.
+- Produção precisa separar runtime DB role e migrator/owner; Compose local usa credenciais locais definidas pelo operador, portas loopback e volumes de desenvolvimento.
 
-## Tempo real e filas
+## Localização
 
-- O ciclo de vida da viagem é persistido antes de publicar evento ao cliente.
-- Uma outbox é gravada na mesma transação da mudança de domínio. Um worker publica tarefas em BullMQ e marca o evento; o consumidor é idempotente.
-- Jobs têm chave de deduplicação, tentativas limitadas, backoff, timeout e destino para falhas permanentes. Monitoramento de fila é operacional.
-- Redis pub/sub pode distribuir eventos WebSocket entre instâncias, mas não substitui a outbox nem o estado do PostgreSQL.
-- Localização tolera atualizações repetidas e fora de ordem por sequência/timestamp; o cliente nunca trata uma mensagem perdida como fonte exclusiva do estado.
+- Schema inclui `user_locations.location geography(Point,4326)` e `service_areas.boundary geometry(MultiPolygon,4326)`, ambos com GiST.
+- Não existem histórico de viagem, busca por proximidade ou dados reais. O limite de serviço está inativo sem geometria aprovada.
+- Uso futuro precisa de consentimento/finalidade, minimização, controle de acesso e retenção definidos; coordenadas não entram em logs ou payloads desnecessários.
+
+## Tempo real, filas e outbox
+
+- BullMQ usa Redis para trabalhos não transacionais; retry padrão é cinco tentativas com exponential backoff de 1s, resultados retidos de forma limitada.
+- A cada cinco minutos, o scheduler insere `auth.sessions.expire.v1` numa transação; chave única por bucket impede duplicação entre instâncias.
+- O relay reivindica lotes com lease e `SKIP LOCKED`, publica no BullMQ com ID igual ao evento e registra tentativas/backoff/dead-letter no PostgreSQL. Queda entre o publish e o ACK pode redeliver, então o consumidor é idempotente.
+- Eventos enfileirados que ainda não foram processados são reconciliados a cada cinco minutos: o relay confere o job ID estável, preserva jobs existentes e re-enfileira somente quando não encontra o job. `queue_checked_at` e índice parcial mantêm a consulta limitada; jobs em falha terminal são refletidos como dead-letter no PostgreSQL.
+- Consumidor busca o evento por ID no banco; não confia em payload enviado pela fila. A chave composta de `processed_queue_events`, revogação/auditoria e `processed_at` são confirmados ou revertidos juntos. BullMQ tenta novamente até cinco vezes.
+- Identidade e payload do evento são imutáveis; falha terminal fica registrada. Ainda não há produtores de eventos de viagem ou financeiros.
+- Em `NODE_ENV=test`, workers e scheduler de background não são carregados junto com a API; testes de filas usam nomes próprios e o prefixo BullMQ de teste `movy-test`. A suíte completa verifica as contagens da fila compartilhada com comandos Redis somente de leitura.
+- A reconciliação cobre job ausente, mas não substitui AOF, backup e monitoramento. Falhas de fila devem ter alerta e procedimento supervisionado antes de produção.
+- Eventos de viagem futuros devem ser persistidos com o estado antes da entrega ao cliente; Redis Pub/Sub/WebSocket será transporte efêmero e PostgreSQL seguirá como fonte de verdade.
 
 ## Financeiro
 
-- packages/financial-core é TypeScript puro e não depende de rede, banco ou framework.
-- Cada operação contabilizada gera uma transação com pelo menos dois lançamentos; débitos e créditos são iguais por moeda antes de publicar.
-- Valores são inteiros na unidade mínima da moeda, não ponto flutuante. Lançamentos publicados são imutáveis.
-- Correções usam novas transações de reversão ligadas à original. Uma projeção de saldo é recalculável a partir dos lançamentos.
-- Operações financeiras usam idempotency key, transação atômica e controles de concorrência. Provedores, pagamentos e dados de cartão estão fora da Fase 0.
+- `ledger_accounts`, `ledger_transactions` e `ledger_entries` representam plano de contas e partidas dobradas.
+- Unidade monetária usa BIGINT positivo, moeda cadastrada de três letras com escala mínima definida e saldo equilibrado por transação/moeda; BRL é a única moeda inicial.
+- Chave idempotente é única; uma reversão por original deve usar mesma moeda e lados opostos.
+- Constraint triggers diferíveis validam balanço no commit; triggers impedem alteração/exclusão de lançamento publicado.
+- Não há posting service, tabela de saldo ou provedor financeiro. Nenhum movimento real pode ocorrer nesta fundação.
 
-## Segurança e privacidade
+## Segurança, implantação e evolução
 
-- OWASP ASVS 5.0 orienta controles web e da API; OWASP API Security Top 10 2023 orienta revisão de endpoints; OWASP MASVS/MASTG orienta a aplicação móvel.
-- API valida schemas com allow-list, limita tentativas e tamanhos, registra auditoria sem segredos e exige HTTPS.
-- Segredos são injetados por ambiente/secret manager fora do repositório; dados em trânsito usam TLS e dados persistidos usam criptografia gerenciada.
-- Localização exata é tratada como dado pessoal de alto impacto operacional: acesso mínimo, uso limitado ao serviço, retenção curta e observabilidade sem coordenadas.
-- O plano técnico de LGPD inclui inventário de tratamento, base legal definida com assessoria, atendimento aos direitos do titular, gestão de operadores e resposta a incidentes.
-
-## Infraestrutura e evolução
-
-- Compose local contém somente PostGIS e Redis, com portas de loopback e volumes de desenvolvimento.
-- Produção ainda não tem provedor selecionado. Ambientes devem ser isolados, secretos separados, imagens pinadas, acesso à base restrito e backups criptografados.
-- CI futuro executa verificação de estrutura, lint, typecheck, Jest/Supertest, Playwright e Maestro nas plataformas compatíveis.
-- O monólito modular pode ser separado apenas quando houver gargalo, escala ou responsabilidade operacional concreta que justifique custo de rede e consistência distribuída.
+- OWASP ASVS 5.0 e API Security Top 10 orientam API; LGPD orienta finalidade, acesso e retenção.
+- `.env` e `infrastructure/.env.local` são ignorados pelo Git; os templates acompanhados pelo repositório deixam os valores secretos vazios.
+- Compose contém somente PostgreSQL/PostGIS e Redis com portas em loopback. No Ciclo 03, Docker Desktop/Engine foram iniciados e somente esses dois serviços MOVY subiram no projeto isolado `movy-cycle03`; health, conectividade, migration e persistência após reinício passaram. Os volumes foram preservados.
+- Workflow CI executa verificação de estrutura, instalação congelada, auditoria, lint, typecheck, build, testes locais e integração real. A primeira execução no GitHub continua pendente: há commits locais revisados, mas não houve push neste ciclo.
+- Backups, PITR, chaveamento, observabilidade de produção, região e RPO/RTO permanecem decisões operacionais.
+- Separar serviços só quando escala, disponibilidade ou responsabilidade justificarem a complexidade distribuída.

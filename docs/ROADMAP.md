@@ -1,47 +1,54 @@
-# Roadmap
+# Roadmap MOVY
 
 Este roadmap é técnico e não substitui descoberta de produto, operação, requisitos legais ou planejamento comercial.
 
 ## Fase 0 — Preparação do ambiente e arquitetura
 
-**Estado:** preparada em 2026-11-25. Aguardando aprovação para avançar.
+**Estado:** concluída e revisada em 2026-11-25.
 
-- Inventariar ambiente, GitHub e ferramentas.
-- Criar o esqueleto do monorepo.
-- Definir arquitetura, segurança, modelo inicial de dados e princípios do ledger.
-- Não implementar funcionalidades de produto.
+- Inventário de ambiente, GitHub e ferramentas.
+- Estrutura inicial do monorepo.
+- Arquitetura, segurança, modelo lógico e princípios do ledger documentados.
+- Repositório oficial criado e conectado.
 
-## Fase 1 — Fundação executável
+## Fase 1 — Fundação do Backend
 
-**Estado:** aprovada e em implementação desde 2026-11-25.
+**Estado:** implementação, validações locais reais e commits locais concluídos; aguarda revisão do proprietário e CI remoto. A Fase 1 permanece PARCIAL.
 
-- Fechar versões e compatibilidade de dependências e gerar lockfile.
-- Instanciar esqueleto técnico mínimo de Expo, NestJS e Next.js sem fluxos fictícios.
-- Definir contrato OpenAPI, validação, logging estruturado, configuração e health checks.
-- Criar migrações iniciais revisadas, papéis de banco e integração de PostGIS.
-- Preparar CI com lint, typecheck, testes e análise de dependências.
+- API modular NestJS, configuração, logs, exceções, health, versionamento URI e Swagger.
+- TypeORM, migration PostgreSQL/PostGIS, entidades, índices e integridade referencial.
+- Redis/BullMQ, outbox transacional, retry, leases, dead-letter e idempotência.
+- Autenticação por senha, sessão rotativa, RBAC e auditoria append-only.
+- Schema e regras do ledger de partidas dobradas, sem movimentação real.
+- Testes unitários/HTTP e integração real com PostgreSQL/PostGIS e Redis.
+- Docker Desktop e WSL operacionais; serviços MOVY passaram health check e reinicialização preservando dados.
+- Ciclo 04 corrigiu isolamento dos workers em teste, logs de erro 5xx e divergência entre entidades TypeORM e migrations. A revisão também adicionou migration e recuperação idempotente para jobs outbox ausentes; verificações de API e integrações reais passaram.
+- Auditoria completa do lockfile encontrou e corrigiu duas vulnerabilidades moderadas de dependências de desenvolvimento; `pnpm audit` passou depois dos overrides.
+- Repositório remoto está público por decisão do proprietário. Os commits revisados estão apenas em `main` local; execução de CI remoto depende de revisão e autorização separada para push.
+- Antes de produção, planejar retenção/alertas de dead-letter, backups e política de dados financeiros/LGPD. A reconciliação periódica de jobs ausentes já tem migration e teste de integração.
 
-## Fase 2 — Domínio de mobilidade
+## Fase 2 — Identidade e domínio de mobilidade
 
-- Refinar identidade, perfis de passageiro/motorista, veículos e áreas de serviço.
-- Implementar solicitação, despacho, estados da viagem e autorização por recurso.
-- Adicionar localização e atualização em tempo real com retenção e consentimento definidos.
-- Exercitar idempotência, filas e recuperação após falhas.
+- Decidir cadastro, recuperação de conta, verificação e eventual OIDC/MFA.
+- Refinar perfis, veículos, áreas de serviço e autorização por recurso.
+- Implementar solicitação, despacho, estados da viagem e política de localização.
+- Definir contratos de eventos em tempo real e consistência após reconexão.
+- Depende do aceite da Fase 1 e aprovação explícita da MOVY.
 
 ## Fase 3 — Operação financeira controlada
 
-- Implementar núcleo e persistência do ledger de partidas dobradas.
-- Adicionar reconciliação, reversões, auditoria e controles de saldo.
-- Somente após definição comercial, jurídica e de risco, selecionar integração financeira.
-- Não armazenar dados de cartão nem integrar provedores nesta Fase 0.
+- Aprovar plano de contas, regras comerciais e governança financeira.
+- Implementar posting, reconciliação, reversões e projeções somente após aprovação do modelo.
+- Definir controles operacionais, suporte, limites e trilha de revisão.
+- Selecionar integração financeira apenas após decisão comercial, jurídica e de risco.
 
-## Fase 4 — Preparação para piloto em Caruaru
+## Fase 4 — Preparação do piloto em Caruaru
 
 - Operação, suporte, observabilidade e resposta a incidentes.
 - Testes de carga, acessibilidade, dispositivos, privacidade e recuperação.
-- Critérios de entrada, interrupção e expansão definidos com a operação.
+- Critérios de entrada, interrupção, rollback e expansão aprovados pela operação.
 - Lançamento e comunicação pública dependem de autorização própria.
 
-## Critérios para iniciar cada fase
+## Governança de fases
 
-Requisitos, riscos, responsáveis e critérios de aceite devem estar registrados antes de implementar. Mudanças na arquitetura devem atualizar DECISIONS.md. Nenhuma fase posterior começa automaticamente.
+Requisitos, riscos, responsáveis e critérios de aceite devem estar registrados antes de implementar. Mudanças arquiteturais atualizam `DECISIONS.md`. Nenhuma fase posterior começa automaticamente.
