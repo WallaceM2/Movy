@@ -68,6 +68,9 @@ jobs:
       - name: Audit production dependencies
         run: pnpm audit --prod
 
+      - name: Audit all dependencies, including development tools
+        run: pnpm audit
+
       - name: Verify monorepo structure
         run: pnpm check:structure
 
