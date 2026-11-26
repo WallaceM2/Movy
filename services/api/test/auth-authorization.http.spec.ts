@@ -18,6 +18,12 @@ class PermissionTestController {
   readAudit(@Req() requestUser: Request) {
     return { actor: requestUser.user?.userId, access: 'granted' };
   }
+
+  @Get('authenticated')
+  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  readAuthenticated(@Req() requestUser: Request) {
+    return { actor: requestUser.user?.userId, access: 'authenticated' };
+  }
 }
 
 describe('authentication and authorization guards (HTTP integration)', () => {
@@ -64,6 +70,15 @@ describe('authentication and authorization guards (HTTP integration)', () => {
       .get('/api/v1/permission-test/audit')
       .set('Authorization', 'Bearer invalid')
       .expect(401);
+  });
+
+  it('allows authenticated routes without permission metadata through PermissionsGuard', async () => {
+    await request(app.getHttpServer()).get('/api/v1/permission-test/authenticated').expect(401);
+    await request(app.getHttpServer())
+      .get('/api/v1/permission-test/authenticated')
+      .set('Authorization', 'Bearer test-access-token')
+      .expect(200)
+      .expect({ actor: 'user-test-id', access: 'authenticated' });
   });
 
   it('denies an authenticated user without the required permission', async () => {

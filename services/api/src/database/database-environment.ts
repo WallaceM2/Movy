@@ -1,7 +1,7 @@
 import Joi from 'joi';
 
 const databaseEnvironmentSchema = Joi.object({
-  NODE_ENV: Joi.string().valid('development', 'test', 'production').default('development'),
+  NODE_ENV: Joi.string().valid('development', 'test', 'production').required(),
   DATABASE_URL: Joi.string().uri({ scheme: ['postgres', 'postgresql'] }).required(),
   DATABASE_SSL: Joi.boolean().truthy('true').falsy('false').default(false)
     .when('NODE_ENV', { is: 'production', then: Joi.valid(true).required() }),

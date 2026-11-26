@@ -1,8 +1,9 @@
 import { validateDatabaseEnvironment } from './database-environment.js';
 
 describe('database environment validation', () => {
-  it('provides validated defaults for standalone migration commands', () => {
+  it('requires an explicit runtime mode and provides bounded defaults for migration commands', () => {
     expect(validateDatabaseEnvironment({
+      NODE_ENV: 'development',
       DATABASE_URL: 'postgresql://movy_dev:local-only@127.0.0.1:5432/movy_dev',
     })).toEqual({
       DATABASE_URL: 'postgresql://movy_dev:local-only@127.0.0.1:5432/movy_dev',
@@ -10,6 +11,17 @@ describe('database environment validation', () => {
       DATABASE_SSL: false,
       DATABASE_POOL_SIZE: 10,
     });
+    expect(() => validateDatabaseEnvironment({
+      DATABASE_URL: 'postgresql://movy_dev:local-only@127.0.0.1:5432/movy_dev',
+    })).toThrow(/NODE_ENV/);
+    expect(() => validateDatabaseEnvironment({
+      NODE_ENV: 'staging',
+      DATABASE_URL: 'postgresql://movy_dev:local-only@127.0.0.1:5432/movy_dev',
+    })).toThrow(/NODE_ENV/);
+    expect(validateDatabaseEnvironment({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://movy_test:local-only@127.0.0.1:5432/movy_test',
+    })).toMatchObject({ NODE_ENV: 'test' });
   });
 
   it('rejects invalid pool settings without echoing supplied connection secrets', () => {

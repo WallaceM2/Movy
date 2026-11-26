@@ -16,8 +16,8 @@ describe('isSwaggerEnabled', () => {
     expect(isSwaggerEnabled(config({ NODE_ENV: 'development' }))).toBe(true);
   });
 
-  it('honors explicit enablement for a controlled production environment', () => {
-    expect(isSwaggerEnabled(config({ NODE_ENV: 'production', SWAGGER_ENABLED: true }))).toBe(true);
+  it('keeps Swagger disabled in production even if an override is supplied', () => {
+    expect(isSwaggerEnabled(config({ NODE_ENV: 'production', SWAGGER_ENABLED: true }))).toBe(false);
   });
 
   it('honors explicit disablement in development', () => {

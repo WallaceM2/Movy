@@ -11,8 +11,9 @@ import helmet from 'helmet';
 import { HttpExceptionFilter } from './http-exception.filter.js';
 
 export function isSwaggerEnabled(config: ConfigService): boolean {
+  if (config.get<string>('NODE_ENV') === 'production') return false;
   const explicitlyEnabled = config.get<boolean>('SWAGGER_ENABLED');
-  return explicitlyEnabled ?? (config.get<string>('NODE_ENV') !== 'production');
+  return explicitlyEnabled ?? true;
 }
 
 export function configureHttpApplication(app: INestApplication, config: ConfigService): void {
