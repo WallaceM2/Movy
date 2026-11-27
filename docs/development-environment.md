@@ -54,6 +54,22 @@ pnpm audit
 
 Os testes de integração exigem serviços reais isolados e configuração explicitamente apontada ao banco `movy_test` e Redis local DB 0. O preflight recusa alvos fora dos limites de teste. A suíte não deve consumir ou alterar filas compartilhadas. Não limpe o banco de teste manualmente sem revisar a finalidade dos dados.
 
+### Configuração segura dos testes de integração
+
+O helper central `services/api/scripts/environment.cjs` carrega o `.env` da raiz do monorepo com `dotenv` e `override: false`: variáveis exportadas pelo processo têm precedência e nunca são substituídas silenciosamente. `data-source.ts`, o preflight e o setup do Jest usam esse helper. O Jest executa o setup antes de carregar cada suíte, inclusive aquelas que não importam o DataSource.
+
+O preflight pode ser executado sem conectar a serviços:
+
+```powershell
+pnpm --filter @movy/api exec node ./scripts/require-integration-env.mjs
+```
+
+Ele exige PostgreSQL com protocolo `postgres:` ou `postgresql:`, autoridade literal `127.0.0.1:55432`, usuário `movy_test`, senha local não vazia e banco `movy_test`; rejeita query strings e fragmentos. Exige Redis `redis://127.0.0.1:56379/0`, sem usuário, senha, query ou fragmento. Mensagens não exibem valores de conexão. Se uma variável do processo divergir do `.env`, prevalece o processo e o preflight falha se o destino não cumprir os limites.
+
+O script genérico `migration:run` continua usando `DATABASE_URL` para operações deliberadas de desenvolvimento. Para validação Passenger existe o comando explícito `migration:run:passenger-test`: ele valida o destino real em `MOVY_TEST_DATABASE_URL` e então força a conexão para essa URL validada, sem confiar apenas no nome da variável. Esse comando executa migrations e deve ser usado somente após autorização para a validação correspondente. Nenhuma migration ou conexão real é executada pelo preflight.
+
+O teste `test:integration-env` exercita a validação local de URLs sem abrir sockets. Ele não substitui as suítes de integração: conexões reais, aplicação de migrations e comportamento de PostgreSQL/Redis continuam pendentes até uma execução separada e autorizada com os serviços isolados.
+
 ## Políticas locais e de produção
 
 - Desenvolvimento/teste podem usar Redis local sem senha; `.env.example` deixa a senha vazia.
