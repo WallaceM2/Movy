@@ -15,7 +15,7 @@
 - **CONCLUÍDO — Ciclo 07:** documentação pública revisada para remover estado operacional desnecessário e alinhar as políticas atuais.
 - **CONCLUÍDO — Ciclo 09:** a query de `DATABASE_URL` rejeita parâmetros que poderiam controlar TLS no `pg-connection-string`, inclusive nomes percent-encoded, repetidos e com variação de caixa. A API e a CLI compartilham a política de validação.
 - **CONCLUÍDO — Ciclo 10:** revisão independente confirmou que não houve conexão externa nem handshake TLS; apontou falta de evidência direta da configuração entregue ao pool e de caso para escape percentual malformado.
-- **CONCLUÍDO — Ciclo 11:** escapes percentuais malformados na query agora são rejeitados com erro controlado. API Nest e CLI constroem URL, TLS e pool pelo mesmo validador; testes interceptam o construtor real do `pg.Pool` usado pelo driver TypeORM e observam `ssl: { rejectUnauthorized: true }` para ambos os caminhos.
+- **CONCLUÍDO — Ciclo 11:** escapes percentuais malformados na query agora são rejeitados com erro controlado. API Nest e CLI constroem URL, TLS e pool pelo mesmo validador. O teste utiliza o driver PostgreSQL do TypeORM e substitui o construtor do `Pool` por um stub, capturando os argumentos encaminhados pelo driver ao ponto de construção do pool, sem estabelecer conexão de rede.
 
 ## Validação do Ciclo 07
 
@@ -36,13 +36,21 @@
 - **CONCLUÍDO:** `pnpm build`, `pnpm typecheck`, `pnpm lint` e `pnpm check:structure` passaram. Uma primeira execução de typecheck apontou apenas o tipo união do TypeORM no teste; o teste foi estreitado para PostgreSQL e a execução repetida passou.
 - **CONCLUÍDO:** `pnpm audit --prod` e `pnpm audit` não encontraram vulnerabilidades conhecidas.
 - **CONCLUÍDO:** varredura local de padrões de alta confiança não encontrou segredos nem arquivos de ambiente preenchidos rastreados.
-- **NÃO EXECUTADO:** handshake TLS, conexão PostgreSQL, migrations e testes de integração. Os testes de pool interceptam `pg.Pool` antes de qualquer rede; não comprovam aceitação de certificado por servidor real.
+- **NÃO EXECUTADO:** handshake TLS, conexão PostgreSQL, migrations e testes de integração no Ciclo 11. Os testes não usam o `pg.Pool` real nem comprovam seu comportamento interno de conexão, handshake ou validação de certificado contra servidor PostgreSQL. A evidência unitária comprova somente a configuração encaminhada pelo TypeORM ao ponto de construção do pool.
 - **NÃO EXECUTADO:** CI remoto. `origin/main` local continua na referência conhecida; a consulta remota anterior terminou com `Empty reply from server`, então o estado atual do GitHub não foi confirmado ao vivo.
 - **PRESERVADO:** os bancos locais `movy_dev` e `movy_test` permanecem distintos conforme os ciclos anteriores; este ciclo não leu nem conectou a nenhum dos dois. A auditoria do Ciclo 10 não identificou configuração de banco externo/de produção.
 
+## Auditoria consolidada do Ciclo 13
+
+- **DECISÃO TÉCNICA: B — pronta com ressalvas documentadas para decisão formal.** A fundação backend foi validada localmente, incluindo integração real histórica com PostgreSQL/PostGIS e Redis; não há evidência de validação operacional de produção.
+- A matriz por componente, evidências históricas, limitações e pendências operacionais está em [auditoria consolidada da Fase 1](audit-phase1-cycle13.md).
+- **PENDENTE:** CI remoto no GitHub e handshake TLS com servidor PostgreSQL real. Estes itens impedem afirmar CI remoto/negociação TLS validados, mas não foram executados neste ciclo documental.
+- **PENDENTE DE PRODUÇÃO:** backups/PITR e restauração testada, RPO/RTO, monitoramento/alertas, operação de dead-letter, Redis gerenciado/autenticado, papéis e segredos operacionais e validação de implantação.
+- **NÃO EXECUTADO NO CICLO 13:** testes, build, typecheck e lint; a alteração deste ciclo é documental. As últimas execuções locais registradas ocorreram no Ciclo 12.
+
 ## GitHub e publicação
 
-- **CONCLUÍDO:** os dez commits existentes até o Ciclo 10 permanecem intactos na `main`; as alterações validadas do Ciclo 11 foram separadas em commits locais.
+- **CONCLUÍDO:** os doze commits anteriores permanecem intactos na `main`; este ciclo acrescenta somente um commit documental local.
 - **CONCLUÍDO:** `docs/docker-diagnosis-cycle02.md` e `docs/docker-diagnosis-cycle03.md` foram preservados fora dos commits.
 - **PENDENTE:** a referência local `origin/main` aponta para `0ab127ed7eefca176f38f3f51e58c106d114ba1f`; a consulta remota terminou com `Empty reply from server`, então o estado vivo do GitHub não foi confirmado. CI remoto aguarda acesso remoto e autorização separada para push.
 - **NÃO EXECUTADO:** push, deploy, mudança de visibilidade ou publicação.

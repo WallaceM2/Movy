@@ -4,7 +4,7 @@ Monorepo de uma plataforma comercial de mobilidade urbana, com lançamento inici
 
 ## Estado do projeto
 
-A Fase 0 foi concluída. A Fase 1 — Fundação do Backend tem API NestJS, autenticação e RBAC, auditoria, outbox, base do ledger e integração real com PostgreSQL/PostGIS e Redis. O Ciclo 07 tornou explícitas as políticas de produção, ampliou a auditoria de dependências na CI e removeu detalhes locais desnecessários da documentação. A Fase 1 segue **PARCIAL** enquanto aguarda revisão do proprietário e execução do CI remoto. Nenhum push, deploy ou início da Fase 2 ocorreu neste ciclo.
+A Fase 0 foi concluída. A Fase 1 — Fundação do Backend tem API NestJS, autenticação e RBAC, auditoria, outbox, base do ledger e evidências históricas de integração real com PostgreSQL/PostGIS e Redis. O Ciclo 13 classificou a fundação como pronta com ressalvas para decisão formal; a Fase 1 segue **PARCIAL** até essa decisão. CI remoto e validação operacional de produção permanecem pendentes. Não houve push, deploy ou início da Fase 2.
 
 ## Estrutura
 
@@ -53,6 +53,7 @@ Os testes unitários/HTTP não precisam dos serviços externos. Integração exi
 - [Decisões técnicas](docs/DECISIONS.md)
 - [Auditoria técnica Ciclo 04](docs/audit-cycle04.md)
 - [Revisão final Ciclo 05](docs/audit-cycle05.md)
+- [Auditoria consolidada da Fase 1 — Ciclo 13](docs/audit-phase1-cycle13.md)
 - [Status](docs/PROJECT_STATUS.md)
 - [Roadmap](docs/ROADMAP.md)
 
