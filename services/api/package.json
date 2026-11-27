@@ -12,8 +12,11 @@
     "test": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config ./jest.config.cjs --runInBand",
     "test:watch": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config ./jest.config.cjs --watch",
     "test:integration": "node ./scripts/require-integration-env.mjs && node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config ./jest.integration.config.cjs --runInBand",
+    "test:integration-env": "node --test ./scripts/environment.test.cjs",
     "migration:run": "tsx src/database/migrations/run.ts",
-    "migration:show": "tsx src/database/migrations/show.ts"
+    "migration:run:passenger-test": "tsx src/database/migrations/run.ts --target=passenger-test",
+    "migration:show": "tsx src/database/migrations/show.ts",
+    "migration:show:passenger-test": "tsx src/database/migrations/show.ts --target=passenger-test"
   },
   "dependencies": {
     "@nestjs/bullmq": "12.0.2",

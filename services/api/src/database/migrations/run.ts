@@ -1,6 +1,12 @@
 import { createAppDataSource } from '../data-source.js';
+import { applyMigrationTarget } from '../../config/environment-file.js';
 
 async function runMigrations(): Promise<void> {
+  const target = applyMigrationTarget(process.argv.slice(2));
+  if (target) {
+    process.stdout.write(`Migration target verified: ${target.host}:${target.port}/${target.database} as ${target.username}.\n`);
+  }
+
   const dataSource = createAppDataSource();
   try {
     await dataSource.initialize();
