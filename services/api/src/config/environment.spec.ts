@@ -22,6 +22,19 @@ describe('environment validation', () => {
     expect(validateEnvironment({ ...valid, NODE_ENV: 'test' }).NODE_ENV).toBe('test');
   });
 
+  it('applies the shared PostgreSQL TLS URL policy before API startup', () => {
+    expect(() => validateEnvironment({ ...valid, DATABASE_URL: `${valid.DATABASE_URL}?sslmode=disable` }))
+      .toThrow(/SSL\/TLS query parameters are not allowed/);
+    expect(() => validateEnvironment({
+      ...valid,
+      NODE_ENV: 'production',
+      DATABASE_SSL: true,
+      REDIS_TLS: true,
+      REDIS_PASSWORD: 'synthetic-production-redis-secret',
+      DATABASE_URL: `${valid.DATABASE_URL}?%73slmode=no-verify`,
+    })).toThrow(/SSL\/TLS query parameters are not allowed/);
+  });
+
   it('provides bounded development defaults', () => {
     const env = validateEnvironment(valid);
     expect(env.PORT).toBe(3000);

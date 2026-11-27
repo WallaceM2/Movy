@@ -1,4 +1,5 @@
 import Joi from 'joi';
+import { databaseUrlSchema, formatEnvironmentValidationDetail } from '../database/database-environment.js';
 
 function corsOriginsSchema(environment: 'production' | 'local') {
   return Joi.string().allow('').default('').custom((value: string, helpers) => {
@@ -32,7 +33,7 @@ export const environmentSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'test', 'production').required(),
   PORT: Joi.number().port().default(3000),
   TRUST_PROXY_HOPS: Joi.number().integer().min(0).max(10).default(0),
-  DATABASE_URL: Joi.string().uri({ scheme: ['postgres', 'postgresql'] }).required(),
+  DATABASE_URL: databaseUrlSchema.required(),
   DATABASE_SSL: Joi.boolean().truthy('true').falsy('false').default(false)
     .when('NODE_ENV', { is: 'production', then: Joi.valid(true).required() }),
   DATABASE_POOL_SIZE: Joi.number().integer().min(2).max(100).default(10),
@@ -71,7 +72,10 @@ export function validateEnvironment(environment: Record<string, unknown>): Recor
   });
 
   if (error) {
-    const details = error.details.map(({ path, type }) => `${path.join('.') || 'configuration'} (${type})`);
+    const details = error.details.map(({ path, type }) => formatEnvironmentValidationDetail(
+      path.join('.') || 'configuration',
+      type,
+    ));
     throw new Error(`Invalid environment configuration: ${details.join('; ')}`);
   }
 
