@@ -125,4 +125,17 @@ describe('database environment validation', () => {
     expect(message).toContain('SSL/TLS query parameters are not allowed');
     expect(message).not.toContain('synthetic-secret');
   });
+
+  it('rejects malformed percent escapes in query strings through the migration validation path', () => {
+    const malformedUrl = 'postgresql://movy_test:synthetic-secret@127.0.0.1:5432/movy_test?application_name=movy%ZZ';
+    let message = '';
+    try {
+      validateDatabaseEnvironment({ NODE_ENV: 'test', DATABASE_URL: malformedUrl });
+    } catch (error) {
+      message = error instanceof Error ? error.message : '';
+    }
+
+    expect(message).toContain('DATABASE_URL (query contains a malformed percent escape)');
+    expect(message).not.toContain('synthetic-secret');
+  });
 });

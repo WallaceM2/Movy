@@ -11,6 +11,7 @@ export const POSTGRES_TLS_URL_PARAMETERS = [
 ] as const;
 
 const postgresTlsUrlParameters = new Set<string>(POSTGRES_TLS_URL_PARAMETERS);
+const malformedPercentEscape = /%(?![0-9a-f]{2})/i;
 
 export const databaseUrlSchema = Joi.string()
   .uri({ scheme: ['postgres', 'postgresql'] })
@@ -20,6 +21,9 @@ export const databaseUrlSchema = Joi.string()
       url = new URL(value);
     } catch {
       return helpers.error('database.invalidUrl');
+    }
+    if (malformedPercentEscape.test(url.search)) {
+      return helpers.error('database.malformedUrlEscape');
     }
     for (const parameter of url.searchParams.keys()) {
       if (postgresTlsUrlParameters.has(parameter.toLowerCase())) {
@@ -31,6 +35,7 @@ export const databaseUrlSchema = Joi.string()
 
 export function formatEnvironmentValidationDetail(path: string, type: string): string {
   if (type === 'database.invalidUrl') return `${path} (must be a valid PostgreSQL URL)`;
+  if (type === 'database.malformedUrlEscape') return `${path} (query contains a malformed percent escape)`;
   if (type === 'database.tlsUrlParameter') {
     return `${path} (SSL/TLS query parameters are not allowed; configure PostgreSQL TLS with DATABASE_SSL)`;
   }
@@ -51,6 +56,12 @@ export interface DatabaseEnvironment {
   DATABASE_POOL_SIZE: number;
 }
 
+export interface PostgresConnectionConfiguration {
+  url: string;
+  ssl: false | { rejectUnauthorized: true };
+  poolSize: number;
+}
+
 export function validateDatabaseEnvironment(environment: Record<string, unknown>): DatabaseEnvironment {
   const { error, value } = databaseEnvironmentSchema.validate(environment, {
     abortEarly: false,
@@ -64,4 +75,15 @@ export function validateDatabaseEnvironment(environment: Record<string, unknown>
     throw new Error(`Invalid database configuration: ${details.join('; ')}`);
   }
   return value as DatabaseEnvironment;
+}
+
+export function createPostgresConnectionConfiguration(
+  environment: Record<string, unknown>,
+): PostgresConnectionConfiguration {
+  const validated = validateDatabaseEnvironment(environment);
+  return {
+    url: validated.DATABASE_URL,
+    ssl: validated.DATABASE_SSL ? { rejectUnauthorized: true } : false,
+    poolSize: validated.DATABASE_POOL_SIZE,
+  };
 }

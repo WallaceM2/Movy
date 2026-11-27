@@ -35,6 +35,13 @@ describe('environment validation', () => {
     })).toThrow(/SSL\/TLS query parameters are not allowed/);
   });
 
+  it('rejects malformed PostgreSQL query escapes through the API startup validator', () => {
+    expect(() => validateEnvironment({
+      ...valid,
+      DATABASE_URL: `${valid.DATABASE_URL}?application_name=movy%ZZ`,
+    })).toThrow(/DATABASE_URL \(query contains a malformed percent escape\)/);
+  });
+
   it('provides bounded development defaults', () => {
     const env = validateEnvironment(valid);
     expect(env.PORT).toBe(3000);
