@@ -1,6 +1,6 @@
 # Status do projeto
 
-**Atualizado em:** 2026-11-26 | **Fase:** 1 — Fundação do Backend | **Situação:** **PARCIAL** — alterações locais implementadas e validadas; revisão do proprietário e CI remoto continuam pendentes.
+**Atualizado em:** 2026-11-27 | **Fase:** 1 — Fundação do Backend | **Situação:** **PARCIAL** — implementação local validada; revisão formal do proprietário e CI remoto continuam pendentes.
 
 ## Implementação
 
@@ -13,6 +13,9 @@
 - **CONCLUÍDO — Ciclo 07:** `NODE_ENV` explícito na API e CLI; produção requer TLS no PostgreSQL/Redis e senha Redis de pelo menos 32 caracteres. Swagger é proibido em produção; CORS de produção é HTTPS-only. HTTP local é restrito a loopback.
 - **CONCLUÍDO — Ciclo 07:** guard RBAC e limites atuais documentados; rotas sem metadados de permissão são permitidas pelo guard, então novos endpoints de domínio devem declarar autenticação, permissão e autorização por recurso antes de serem adicionados.
 - **CONCLUÍDO — Ciclo 07:** documentação pública revisada para remover estado operacional desnecessário e alinhar as políticas atuais.
+- **CONCLUÍDO — Ciclo 09:** a query de `DATABASE_URL` rejeita parâmetros que poderiam controlar TLS no `pg-connection-string`, inclusive nomes percent-encoded, repetidos e com variação de caixa. A API e a CLI compartilham a política de validação.
+- **CONCLUÍDO — Ciclo 10:** revisão independente confirmou que não houve conexão externa nem handshake TLS; apontou falta de evidência direta da configuração entregue ao pool e de caso para escape percentual malformado.
+- **CONCLUÍDO — Ciclo 11:** escapes percentuais malformados na query agora são rejeitados com erro controlado. API Nest e CLI constroem URL, TLS e pool pelo mesmo validador; testes interceptam o construtor real do `pg.Pool` usado pelo driver TypeORM e observam `ssl: { rejectUnauthorized: true }` para ambos os caminhos.
 
 ## Validação do Ciclo 07
 
@@ -26,11 +29,23 @@
 - **CONCLUÍDO:** chaves sintéticas de autenticação foram geradas apenas no processo de validação. Nenhum novo arquivo de ambiente foi criado; valores locais existentes não foram exibidos nem rastreados.
 - **PENDENTE:** CI ainda não executou no GitHub. O workflow foi atualizado localmente; sem push não existe resultado remoto.
 
+## Validação do Ciclo 11
+
+- **CONCLUÍDO:** testes direcionados do validador, ambiente da API e DataSource: 3 suítes, 18 testes aprovados.
+- **CONCLUÍDO:** suíte completa do monorepo: 17 suítes, 58 testes aprovados, incluindo testes unitários e HTTP.
+- **CONCLUÍDO:** `pnpm build`, `pnpm typecheck`, `pnpm lint` e `pnpm check:structure` passaram. Uma primeira execução de typecheck apontou apenas o tipo união do TypeORM no teste; o teste foi estreitado para PostgreSQL e a execução repetida passou.
+- **CONCLUÍDO:** `pnpm audit --prod` e `pnpm audit` não encontraram vulnerabilidades conhecidas.
+- **CONCLUÍDO:** varredura local de padrões de alta confiança não encontrou segredos nem arquivos de ambiente preenchidos rastreados.
+- **NÃO EXECUTADO:** handshake TLS, conexão PostgreSQL, migrations e testes de integração. Os testes de pool interceptam `pg.Pool` antes de qualquer rede; não comprovam aceitação de certificado por servidor real.
+- **NÃO EXECUTADO:** CI remoto. `origin/main` local continua na referência conhecida; a consulta remota anterior terminou com `Empty reply from server`, então o estado atual do GitHub não foi confirmado ao vivo.
+- **PRESERVADO:** os bancos locais `movy_dev` e `movy_test` permanecem distintos conforme os ciclos anteriores; este ciclo não leu nem conectou a nenhum dos dois. A auditoria do Ciclo 10 não identificou configuração de banco externo/de produção.
+
 ## GitHub e publicação
 
-- **CONCLUÍDO:** os seis commits originais do Ciclo 05 permanecem intactos na branch `main`; as alterações do Ciclo 07 foram organizadas em commits locais adicionais.
-- **CONCLUÍDO:** os relatórios operacionais locais foram preservados fora dos commits.
-- **PENDENTE:** revisão/aprovação do proprietário e execução do CI remoto após autorização separada para push. Não houve push, deploy, mudança de visibilidade ou publicação neste ciclo.
+- **CONCLUÍDO:** os dez commits existentes até o Ciclo 10 permanecem intactos na `main`; as alterações validadas do Ciclo 11 foram separadas em commits locais.
+- **CONCLUÍDO:** `docs/docker-diagnosis-cycle02.md` e `docs/docker-diagnosis-cycle03.md` foram preservados fora dos commits.
+- **PENDENTE:** a referência local `origin/main` aponta para `0ab127ed7eefca176f38f3f51e58c106d114ba1f`; a consulta remota terminou com `Empty reply from server`, então o estado vivo do GitHub não foi confirmado. CI remoto aguarda acesso remoto e autorização separada para push.
+- **NÃO EXECUTADO:** push, deploy, mudança de visibilidade ou publicação.
 
 ## Pendências para produção e fases futuras
 
