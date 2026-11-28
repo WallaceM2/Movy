@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { validateEnvironment } from './config/environment.js';
 import { DatabaseModule } from './database/database.module.js';
+import { DriversModule } from './drivers/drivers.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LedgerModule } from './ledger/ledger.module.js';
 import { RequestContextMiddleware } from './core/request-context.js';
@@ -86,6 +87,7 @@ const backgroundModules = process.env.NODE_ENV === 'test' ? [] : [QueuesModule];
     HealthModule,
     AuditModule,
     AuthModule,
+    DriversModule,
     ...backgroundModules,
     LedgerModule,
   ],
