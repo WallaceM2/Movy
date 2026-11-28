@@ -11,6 +11,10 @@ import { LoginRateLimiterService } from '../src/auth/login-rate-limiter.service.
 import { PasswordHasherService } from '../src/auth/password-hasher.service.js';
 import type { AuthTokenPair } from '../src/auth/auth.types.js';
 import { createDataSourceOptions } from '../src/database/data-source.js';
+import {
+  assertPassengerTestDatabaseReady,
+  assertPassengerTestDataSourceConfiguration,
+} from '../src/database/migrations/migration-safety.js';
 import { AuditEventEntity, UserEntity, UserStatus } from '../src/database/entities.js';
 
 const databaseUrl = process.env.MOVY_TEST_DATABASE_URL;
@@ -25,8 +29,9 @@ describe('authentication sessions against PostgreSQL', () => {
 
   beforeAll(async () => {
     dataSource = new DataSource({ ...createDataSourceOptions(databaseUrl!), logging: false });
+    assertPassengerTestDataSourceConfiguration(dataSource.options);
     await dataSource.initialize();
-    await dataSource.runMigrations({ transaction: 'all' });
+    await assertPassengerTestDatabaseReady(dataSource);
 
     const testSecret = randomBytes(48).toString('base64url');
     const config = new ConfigService({

@@ -11,6 +11,10 @@ import { DataSource, type Repository } from 'typeorm';
 import type { Request } from 'express';
 import request from 'supertest';
 import { createDataSourceOptions } from '../src/database/data-source.js';
+import {
+  assertPassengerTestDatabaseReady,
+  assertPassengerTestDataSourceConfiguration,
+} from '../src/database/migrations/migration-safety.js';
 import { UserEntity, UserStatus } from '../src/database/entities.js';
 import { PasswordHasherService } from '../src/auth/password-hasher.service.js';
 import { JwtAuthGuard } from '../src/auth/jwt-auth.guard.js';
@@ -111,8 +115,9 @@ describe('full NestJS application with PostgreSQL and Redis', () => {
 
     const migrationDataSource = new DataSource({ ...createDataSourceOptions(databaseUrl!), logging: false });
     try {
+      assertPassengerTestDataSourceConfiguration(migrationDataSource.options);
       await migrationDataSource.initialize();
-      await migrationDataSource.runMigrations({ transaction: 'all' });
+      await assertPassengerTestDatabaseReady(migrationDataSource);
     } finally {
       if (migrationDataSource.isInitialized) await migrationDataSource.destroy();
     }

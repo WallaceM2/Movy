@@ -5,6 +5,10 @@ import { ConfigService } from '@nestjs/config';
 import { PinoLogger } from 'nestjs-pino';
 import { DataSource, type EntityManager } from 'typeorm';
 import { createDataSourceOptions } from '../src/database/data-source.js';
+import {
+  assertPassengerTestDatabaseReady,
+  assertPassengerTestDataSourceConfiguration,
+} from '../src/database/migrations/migration-safety.js';
 import { OutboxConsumerService } from '../src/outbox/outbox-consumer.service.js';
 import { OutboxRelayService } from '../src/outbox/outbox-relay.service.js';
 import { OutboxService } from '../src/outbox/outbox.service.js';
@@ -32,8 +36,9 @@ describe('transactional outbox with PostgreSQL and Redis', () => {
 
   beforeAll(async () => {
     dataSource = new DataSource({ ...createDataSourceOptions(databaseUrl), logging: false });
+    assertPassengerTestDataSourceConfiguration(dataSource.options);
     await dataSource.initialize();
-    await dataSource.runMigrations({ transaction: 'all' });
+    await assertPassengerTestDatabaseReady(dataSource);
 
     const queueName = `${DOMAIN_EVENTS_QUEUE}-test-${randomUUID()}`;
     queue = new Queue<OutboxJobData>(queueName, { connection: redisConnection });
@@ -126,6 +131,11 @@ describe('transactional outbox with PostgreSQL and Redis', () => {
   });
 
   it('relays committed events to BullMQ and commits consumer work once', async () => {
+    const unrelatedEventId = await dataSource.transaction((manager) => outbox.append(manager, {
+      eventKey: `test.outbox.unrelated:${randomUUID()}`,
+      eventType: 'test.outbox.other.created.v1',
+      payload: { testRun: randomUUID() },
+    }));
     const eventKey = `test.outbox.delivery:${randomUUID()}`;
     const eventId = await dataSource.transaction((manager) => outbox.append(manager, {
       eventKey,
@@ -146,7 +156,14 @@ describe('transactional outbox with PostgreSQL and Redis', () => {
     });
     const relay = new OutboxRelayService(dataSource, queue, config, logger);
 
-    await expect(relay.pollOnce()).resolves.toBeGreaterThanOrEqual(1);
+    await expect(relay.pollOnce({ eventIds: [eventId] })).resolves.toBe(1);
+    const unrelatedState = await dataSource.query(
+      `SELECT enqueued_at, queue_checked_at, processed_at, dead_lettered_at
+       FROM outbox_events WHERE id = $1`,
+      [unrelatedEventId],
+    ) as Array<{ enqueued_at: Date | null; queue_checked_at: Date | null; processed_at: Date | null; dead_lettered_at: Date | null }>;
+    expect(unrelatedState[0]).toEqual({ enqueued_at: null, queue_checked_at: null, processed_at: null, dead_lettered_at: null });
+    await expect(queue.getJob(unrelatedEventId)).resolves.toBeUndefined();
     const job = await Job.fromId(queue, eventId);
     expect(job).toMatchObject({ name: OUTBOX_EVENT_JOB, data: { eventId } });
     await expect(job!.waitUntilFinished(queueEvents, 15_000)).resolves.toEqual({
@@ -193,7 +210,7 @@ describe('transactional outbox with PostgreSQL and Redis', () => {
     });
     const relay = new OutboxRelayService(dataSource, queue, config, logger);
 
-    await expect(relay.pollOnce()).resolves.toBeGreaterThanOrEqual(1);
+    await expect(relay.pollOnce({ eventIds: [eventId] })).resolves.toBe(1);
     const job = await Job.fromId(queue, eventId);
     expect(job).toMatchObject({ name: OUTBOX_EVENT_JOB, data: { eventId } });
     await expect(job!.waitUntilFinished(queueEvents, 15_000)).resolves.toEqual({

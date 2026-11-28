@@ -43,6 +43,107 @@ describe('OutboxRelayService', () => {
     expect(query.mock.calls[1]?.[0]).toContain('SET enqueued_at');
   });
 
+  it('scopes a test poll to unique requested event IDs', async () => {
+    const event = {
+      id: 'e82776a7-7883-43bd-a1df-76cb026e9726',
+      event_key: 'test.event:scoped',
+      event_type: 'test.event.created.v1',
+      payload: {},
+      attempts: 0,
+    };
+    const query = jest.fn<(...args: unknown[]) => Promise<unknown>>()
+      .mockResolvedValueOnce([event])
+      .mockResolvedValueOnce([{ id: event.id }]);
+    const transaction = jest.fn(async (work: (manager: { query: typeof query }) => Promise<unknown>) => work({ query }));
+    const add = jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue({});
+    const relay = new OutboxRelayService(
+      { transaction, query } as unknown as DataSource,
+      { add } as unknown as Queue,
+      config,
+      logger,
+    );
+
+    await expect(relay.pollOnce({ eventIds: [event.id, event.id] })).resolves.toBe(1);
+    expect(query.mock.calls[0]?.[0]).toContain('id = ANY($5::uuid[])');
+    const parameters = query.mock.calls[0]?.[1] as unknown[] | undefined;
+    expect(parameters?.[4]).toEqual([event.id]);
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not query when a test poll has no event IDs and rejects an invalid scope', async () => {
+    const query = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+    const transaction = jest.fn(async (work: (manager: { query: typeof query }) => Promise<unknown>) => work({ query }));
+    const relay = new OutboxRelayService(
+      { transaction, query } as unknown as DataSource,
+      {} as unknown as Queue,
+      config,
+      logger,
+    );
+
+    await expect(relay.pollOnce({ eventIds: [] })).resolves.toBe(0);
+    await expect(relay.pollOnce({ eventIds: ['not-a-uuid'] })).rejects.toThrow(/invalid UUID/);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a second in-flight poll with a different event scope', async () => {
+    const query = jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue([]);
+    let releaseTransaction: (() => void) | undefined;
+    const transactionGate = new Promise<void>((resolve) => {
+      releaseTransaction = resolve;
+    });
+    const transaction = jest.fn(async (work: (manager: { query: typeof query }) => Promise<unknown>) => {
+      await transactionGate;
+      return work({ query });
+    });
+    const relay = new OutboxRelayService(
+      { transaction, query } as unknown as DataSource,
+      {} as unknown as Queue,
+      config,
+      logger,
+    );
+    const first = relay.pollOnce({ eventIds: ['e82776a7-7883-43bd-a1df-76cb026e9726'] });
+
+    await expect(relay.pollOnce({ eventIds: ['f92776a7-7883-43bd-a1df-76cb026e9726'] }))
+      .rejects.toThrow(/different event scope/);
+    releaseTransaction?.();
+    await expect(first).resolves.toBe(0);
+  });
+
+  it('does not permit a scoped poll outside the test environment', async () => {
+    const query = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+    const transaction = jest.fn(async (work: (manager: { query: typeof query }) => Promise<unknown>) => work({ query }));
+    const relay = new OutboxRelayService(
+      { transaction, query } as unknown as DataSource,
+      {} as unknown as Queue,
+      config,
+      logger,
+    );
+    const originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    try {
+      await expect(relay.pollOnce({ eventIds: ['e82776a7-7883-43bd-a1df-76cb026e9726'] }))
+        .rejects.toThrow(/only in the test environment/);
+    } finally {
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalNodeEnv;
+    }
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('does not start global background polling inside an integration test process', () => {
+    const query = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+    const transaction = jest.fn(async (work: (manager: { query: typeof query }) => Promise<unknown>) => work({ query }));
+    const relay = new OutboxRelayService(
+      { transaction, query } as unknown as DataSource,
+      {} as unknown as Queue,
+      config,
+      logger,
+    );
+
+    relay.onApplicationBootstrap();
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
   it('records bounded publish retries and dead-letters after the configured limit', async () => {
     const event = {
       id: 'e82776a7-7883-43bd-a1df-76cb026e9726',

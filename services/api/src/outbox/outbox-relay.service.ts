@@ -26,11 +26,17 @@ const QUEUE_RECONCILIATION_INTERVAL_MS = 5 * 60_000;
 const MAX_QUEUE_ATTEMPTS = 5;
 const MAX_BACKOFF_MS = 300_000;
 const SHUTDOWN_DRAIN_TIMEOUT_MS = 5_000;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface ActivePoll {
+  scope: string;
+  promise: Promise<number>;
+}
 
 @Injectable()
 export class OutboxRelayService implements OnApplicationBootstrap, OnApplicationShutdown {
   private timer: ReturnType<typeof setInterval> | undefined;
-  private inFlight: Promise<number> | undefined;
+  private inFlight: ActivePoll | undefined;
   private readonly batchSize: number;
   private readonly pollIntervalMs: number;
   private readonly maxPublishAttempts: number;
@@ -48,6 +54,8 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnApplication
   }
 
   onApplicationBootstrap(): void {
+    if (process.env.NODE_ENV === 'test') return;
+
     this.timer = setInterval(() => {
       void this.pollOnce().catch(() => this.logPollFailure());
     }, this.pollIntervalMs);
@@ -57,7 +65,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnApplication
 
   async onApplicationShutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
-    const activeBatch = this.inFlight;
+    const activeBatch = this.inFlight?.promise;
     if (!activeBatch) return;
 
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -73,17 +81,39 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnApplication
     }
   }
 
-  async pollOnce(): Promise<number> {
-    if (this.inFlight) return this.inFlight;
-    this.inFlight = this.dispatchBatch();
+  async pollOnce(options?: { eventIds?: readonly string[] }): Promise<number> {
+    const requestedEventIds = options?.eventIds;
+    if (requestedEventIds !== undefined && process.env.NODE_ENV !== 'test') {
+      throw new Error('Outbox event ID scoping is available only in the test environment.');
+    }
+
+    let eventIds: string[] | undefined;
+    if (requestedEventIds !== undefined) {
+      if (requestedEventIds.some((id) => typeof id !== 'string' || !UUID_PATTERN.test(id))) {
+        throw new Error('Outbox event ID scope contains an invalid UUID.');
+      }
+      eventIds = [...new Set(requestedEventIds.map((id) => id.toLowerCase()))].sort();
+    }
+    if (eventIds?.length === 0) return 0;
+
+    const scope = eventIds === undefined ? 'global' : `events:${eventIds.join(',')}`;
+    if (this.inFlight) {
+      if (this.inFlight.scope !== scope) {
+        throw new Error('An Outbox poll with a different event scope is already in flight.');
+      }
+      return this.inFlight.promise;
+    }
+
+    const promise = this.dispatchBatch(eventIds);
+    this.inFlight = { scope, promise };
     try {
-      return await this.inFlight;
+      return await promise;
     } finally {
-      this.inFlight = undefined;
+      if (this.inFlight?.promise === promise) this.inFlight = undefined;
     }
   }
 
-  private async dispatchBatch(): Promise<number> {
+  private async dispatchBatch(eventIds?: readonly string[]): Promise<number> {
     const leaseToken = randomUUID();
     const claimResult = await this.dataSource.transaction(async (manager) => {
       return await manager.query(
@@ -97,6 +127,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnApplication
                    <= now() - ($4::double precision * interval '1 millisecond'))
              )
              AND (lease_expires_at IS NULL OR lease_expires_at <= now())
+             AND ($5::uuid[] IS NULL OR id = ANY($5::uuid[]))
            ORDER BY (enqueued_at IS NOT NULL), available_at, created_at, id
            FOR UPDATE SKIP LOCKED
            LIMIT $1
@@ -108,7 +139,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnApplication
          WHERE event.id = candidates.id
          RETURNING event.id, event.event_key, event.event_type, event.payload, event.attempts,
                    event.enqueued_at`,
-        [this.batchSize, leaseToken, LEASE_SECONDS, QUEUE_RECONCILIATION_INTERVAL_MS],
+        [this.batchSize, leaseToken, LEASE_SECONDS, QUEUE_RECONCILIATION_INTERVAL_MS, eventIds ?? null],
       ) as ClaimedOutboxEvent[];
     });
     const events = returnedRows<ClaimedOutboxEvent>(claimResult);

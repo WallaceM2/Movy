@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { DataSource, type MigrationInterface, type QueryRunner } from 'typeorm';
 import { jest } from '@jest/globals';
 import { createDataSourceOptions } from '../src/database/data-source.js';
+import {
+  assertPassengerTestDatabaseReady,
+  assertPassengerTestDataSourceConfiguration,
+} from '../src/database/migrations/migration-safety.js';
 import { OutboxQueueReconciliation1795651200000 } from '../src/database/migrations/1795651200000-OutboxQueueReconciliation.js';
 import { JobIdempotencyService } from '../src/queues/idempotency.service.js';
 import type { EntityManager } from 'typeorm';
@@ -13,8 +17,9 @@ describe('PostgreSQL and PostGIS migrations', () => {
 
   beforeAll(async () => {
     dataSource = new DataSource({ ...createDataSourceOptions(databaseUrl!), logging: false });
+    assertPassengerTestDataSourceConfiguration(dataSource.options);
     await dataSource.initialize();
-    await dataSource.runMigrations({ transaction: 'all' });
+    await assertPassengerTestDatabaseReady(dataSource);
   });
 
   afterAll(async () => {
@@ -37,8 +42,6 @@ describe('PostgreSQL and PostGIS migrations', () => {
       currencies: 'currencies',
       outbox_events: 'outbox_events',
     });
-    await expect(dataSource.showMigrations()).resolves.toBe(false);
-    await expect(dataSource.runMigrations({ transaction: 'all' })).resolves.toEqual([]);
     const seededCurrencies = await dataSource.query(`SELECT code, minor_unit FROM currencies ORDER BY code`) as Array<{ code: string; minor_unit: number }>;
     expect(seededCurrencies).toContainEqual({ code: 'BRL', minor_unit: 2 });
     const adminPermissions = await dataSource.query(
