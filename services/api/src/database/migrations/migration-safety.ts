@@ -11,6 +11,23 @@ export const EXPECTED_MOVY_MIGRATIONS = [
   { name: 'PassengerProfileUpdatedAt1795737600000', timestamp: '1795737600000' },
 ] as const;
 
+export const EXPECTED_DRIVER_VEHICLES_MIGRATIONS = [
+  ...EXPECTED_BASE_MIGRATIONS,
+  { name: 'DriverVehicles1795824000000', timestamp: '1795824000000' },
+] as const;
+
+export const EXPECTED_MOVY_DRIVER_VEHICLES_MIGRATIONS = [
+  ...EXPECTED_MOVY_MIGRATIONS,
+  EXPECTED_DRIVER_VEHICLES_MIGRATIONS[2],
+] as const;
+
+const EXPECTED_MIGRATION_REGISTRIES: readonly (readonly MigrationRecord[])[] = [
+  EXPECTED_BASE_MIGRATIONS,
+  EXPECTED_MOVY_MIGRATIONS,
+  EXPECTED_DRIVER_VEHICLES_MIGRATIONS,
+  EXPECTED_MOVY_DRIVER_VEHICLES_MIGRATIONS,
+];
+
 export interface MigrationRecord {
   name: string;
   timestamp: string;
@@ -72,18 +89,32 @@ function assertMigrationSequence(actual: readonly MigrationRecord[], expected: r
   }
 }
 
+function migrationSequencesMatch(actual: readonly MigrationRecord[], expected: readonly MigrationRecord[]): boolean {
+  return actual.length === expected.length && actual.every((migration, index) => {
+    const expectedMigration = expected[index];
+    return migration.name === expectedMigration?.name && migration.timestamp === expectedMigration.timestamp;
+  });
+}
+
+function assertAppliedMigrationsAreRegisteredInOrder(
+  registered: readonly MigrationRecord[],
+  applied: readonly MigrationRecord[],
+): void {
+  let registeredIndex = 0;
+  for (const migration of applied) {
+    while (registeredIndex < registered.length && registered[registeredIndex]?.name !== migration.name) {
+      registeredIndex += 1;
+    }
+    const expected = registered[registeredIndex];
+    if (!expected || expected.timestamp !== migration.timestamp) {
+      throw new MigrationSafetyError('Applied migration history is not an ordered subset of the reviewed MOVY registry.');
+    }
+    registeredIndex += 1;
+  }
+}
+
 export function assertExpectedMigrationRegistry(registered: readonly MigrationRecord[]): void {
-  const matchesBase = registered.length === EXPECTED_BASE_MIGRATIONS.length
-    && registered.every((migration, index) => {
-      const expected = EXPECTED_BASE_MIGRATIONS[index];
-      return migration.name === expected?.name && migration.timestamp === expected.timestamp;
-    });
-  const matchesPassenger = registered.length === EXPECTED_MOVY_MIGRATIONS.length
-    && registered.every((migration, index) => {
-      const expected = EXPECTED_MOVY_MIGRATIONS[index];
-      return migration.name === expected?.name && migration.timestamp === expected.timestamp;
-    });
-  if (!matchesBase && !matchesPassenger) {
+  if (!EXPECTED_MIGRATION_REGISTRIES.some((expected) => migrationSequencesMatch(registered, expected))) {
     throw new MigrationSafetyError('Registered migrations differ from the reviewed MOVY migration sequence.');
   }
 }
@@ -101,7 +132,10 @@ export function assertPassengerMigrationPreconditions(
   applied: readonly MigrationRecord[],
   schema: MigrationSchemaState,
 ): void {
-  assertMigrationSequence(registered, EXPECTED_MOVY_MIGRATIONS, 'Registered Passenger migrations');
+  assertExpectedMigrationRegistry(registered);
+  if (!registered.some(({ name }) => name === EXPECTED_MOVY_MIGRATIONS[2].name)) {
+    throw new MigrationSafetyError('The reviewed Passenger migration must be registered for the Passenger target.');
+  }
   assertMigrationSequence(applied, EXPECTED_MOVY_MIGRATIONS.slice(0, 2), 'Applied migration history');
 
   if (!schema.migrationsTableExists) {
@@ -311,15 +345,19 @@ export async function runPassengerTestMigration(dataSource: DataSource): Promise
 
     const executor = new MigrationExecutor(dataSource, queryRunner);
     executor.transaction = 'all';
-    const executed = await executor.executePendingMigrations();
-    if (executed.length !== 1 || executed[0]?.name !== EXPECTED_MOVY_MIGRATIONS[2].name) {
+    const passengerMigration = (await executor.getPendingMigrations())
+      .find(({ name }) => name === EXPECTED_MOVY_MIGRATIONS[2].name);
+    if (!passengerMigration) {
       throw new MigrationSafetyError('The runner did not execute exactly the expected Passenger migration.');
     }
+    await executor.executeMigration(passengerMigration);
 
     const identity = await readDatabaseIdentity(queryRunner);
     assertDatabaseIdentity(identity);
     assertPassengerTestSchema(identity, true);
-    assertPassengerTestMigrationHistory(registeredMigrations(dataSource), await readAppliedMigrations(queryRunner));
+    const registered = registeredMigrations(dataSource);
+    assertExpectedMigrationRegistry(registered);
+    assertAppliedMigrationsAreRegisteredInOrder(registered, await readAppliedMigrations(queryRunner));
     await queryRunner.commitTransaction();
   } catch (error) {
     if (queryRunner.isTransactionActive) await queryRunner.rollbackTransaction();

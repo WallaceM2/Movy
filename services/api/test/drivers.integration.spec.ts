@@ -5,8 +5,9 @@ import { createDataSourceOptions } from '../src/database/data-source.js';
 import { AuditEventEntity, ProfileKind, UserProfileEntity, UserStatus } from '../src/database/entities.js';
 import {
   assertPassengerTestDataSourceConfiguration,
-  EXPECTED_BASE_MIGRATIONS,
-  EXPECTED_MOVY_MIGRATIONS,
+  assertExpectedMigrationRegistry,
+  assertPassengerTestMigrationHistory,
+  describeMigrations,
   type MigrationRecord,
 } from '../src/database/migrations/migration-safety.js';
 import { DriverRoleGuard } from '../src/drivers/driver-role.guard.js';
@@ -31,6 +32,7 @@ describe('Driver profile PostgreSQL integration', () => {
              current_schema() AS schema,
              to_regclass('public.migrations') IS NOT NULL AS migrations_table,
              to_regclass('public.user_profiles') IS NOT NULL AS profiles_table,
+             to_regclass('public.driver_vehicles') IS NOT NULL AS driver_vehicles_table,
              EXISTS (
                SELECT 1 FROM pg_attribute
                WHERE attrelid = to_regclass('public.user_profiles')
@@ -47,6 +49,7 @@ describe('Driver profile PostgreSQL integration', () => {
       schema: string;
       migrations_table: boolean;
       profiles_table: boolean;
+      driver_vehicles_table: boolean;
       updated_at_column: boolean;
       driver_profile_kind: boolean;
     }>;
@@ -56,15 +59,18 @@ describe('Driver profile PostgreSQL integration', () => {
       schema: 'public',
       migrations_table: true,
       profiles_table: true,
+      driver_vehicles_table: true,
       driver_profile_kind: true,
     });
 
+    const registered = describeMigrations(dataSource.migrations);
+    assertExpectedMigrationRegistry(registered);
     const applied = await dataSource.query(
       'SELECT name, "timestamp"::text AS timestamp FROM public.migrations ORDER BY "timestamp", name',
     ) as MigrationRecord[];
-    const hasPassengerProfileTimestamp = applied.length === EXPECTED_MOVY_MIGRATIONS.length;
-    expect(applied).toEqual(hasPassengerProfileTimestamp ? EXPECTED_MOVY_MIGRATIONS : EXPECTED_BASE_MIGRATIONS);
-    expect(identity[0]?.updated_at_column).toBe(hasPassengerProfileTimestamp);
+    assertPassengerTestMigrationHistory(registered, applied);
+    const passengerMigrationApplied = applied.some(({ name }) => name === 'PassengerProfileUpdatedAt1795737600000');
+    expect(identity[0]?.updated_at_column).toBe(passengerMigrationApplied);
 
     const driverGrants = await dataSource.query(`
       SELECT p.code
@@ -74,8 +80,22 @@ describe('Driver profile PostgreSQL integration', () => {
       WHERE r.code = 'driver' AND r.active = true
         AND p.code = ANY($1::varchar[])
       ORDER BY p.code
-    `, [['profile:read:self', 'profile:update:self']]) as Array<{ code: string }>;
-    expect(driverGrants.map(({ code }) => code)).toEqual(['profile:read:self', 'profile:update:self']);
+    `, [[
+      'profile:read:self',
+      'profile:update:self',
+      'driver:vehicles:read:self',
+      'driver:vehicles:create:self',
+      'driver:vehicles:update:self',
+      'driver:vehicles:remove:self',
+    ]]) as Array<{ code: string }>;
+    expect(driverGrants.map(({ code }) => code)).toEqual([
+      'driver:vehicles:create:self',
+      'driver:vehicles:read:self',
+      'driver:vehicles:remove:self',
+      'driver:vehicles:update:self',
+      'profile:read:self',
+      'profile:update:self',
+    ]);
   });
 
   afterAll(async () => {

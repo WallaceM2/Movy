@@ -1,6 +1,8 @@
 import type { MigrationInterface } from 'typeorm';
 import {
   EXPECTED_BASE_MIGRATIONS,
+  EXPECTED_DRIVER_VEHICLES_MIGRATIONS,
+  EXPECTED_MOVY_DRIVER_VEHICLES_MIGRATIONS,
   EXPECTED_MOVY_MIGRATIONS,
   MigrationSafetyError,
   assertNoAutomaticSchemaChanges,
@@ -20,6 +22,10 @@ describe('migration safety rules', () => {
   const records = describeMigrations(registered);
   const baseRegistered = EXPECTED_BASE_MIGRATIONS.map(({ name }) => ({ name }) as unknown as MigrationInterface);
   const baseRecords = describeMigrations(baseRegistered);
+  const vehiclesRegistered = EXPECTED_DRIVER_VEHICLES_MIGRATIONS.map(({ name }) => ({ name }) as unknown as MigrationInterface);
+  const vehiclesRecords = describeMigrations(vehiclesRegistered);
+  const passengerVehiclesRegistered = EXPECTED_MOVY_DRIVER_VEHICLES_MIGRATIONS.map(({ name }) => ({ name }) as unknown as MigrationInterface);
+  const passengerVehiclesRecords = describeMigrations(passengerVehiclesRegistered);
   const testSchema = {
     migrationsTableExists: true,
     userProfilesTableExists: true,
@@ -29,14 +35,19 @@ describe('migration safety rules', () => {
   it('accepts only the reviewed, ordered migration registry', () => {
     expect(() => assertExpectedMigrationRegistry(records)).not.toThrow();
     expect(() => assertExpectedMigrationRegistry(baseRecords)).not.toThrow();
+    expect(() => assertExpectedMigrationRegistry(vehiclesRecords)).not.toThrow();
+    expect(() => assertExpectedMigrationRegistry(passengerVehiclesRecords)).not.toThrow();
     expect(() => assertExpectedMigrationRegistry([...baseRecords, records[2]!])).not.toThrow();
     expect(() => assertExpectedMigrationRegistry([...records, records[2]!])).toThrow(MigrationSafetyError);
     expect(() => assertExpectedMigrationRegistry([...records].reverse())).toThrow(MigrationSafetyError);
+    expect(() => assertExpectedMigrationRegistry([...vehiclesRecords, records[2]!])).toThrow(MigrationSafetyError);
   });
 
   it('requires the complete migration history before integration suites can run', () => {
     expect(() => assertPassengerTestMigrationHistory(records, records)).not.toThrow();
     expect(() => assertPassengerTestMigrationHistory(baseRecords, baseRecords)).not.toThrow();
+    expect(() => assertPassengerTestMigrationHistory(vehiclesRecords, vehiclesRecords)).not.toThrow();
+    expect(() => assertPassengerTestMigrationHistory(passengerVehiclesRecords, passengerVehiclesRecords)).not.toThrow();
     expect(() => assertPassengerTestMigrationHistory(records, records.slice(0, 2))).toThrow(MigrationSafetyError);
     expect(() => assertPassengerTestMigrationHistory(records, [...records, {
       name: 'UnreviewedMigration1795824000000',
@@ -58,6 +69,17 @@ describe('migration safety rules', () => {
     expect(() => assertPassengerMigrationPreconditions(records, records.slice(0, 2), {
       ...passengerPendingSchema,
       migrationsTableExists: false,
+    })).toThrow(MigrationSafetyError);
+  });
+
+  it('keeps the Passenger-only migration target scoped when a later vehicle migration is registered', () => {
+    expect(() => assertPassengerMigrationPreconditions(passengerVehiclesRecords, baseRecords, {
+      ...testSchema,
+      userProfilesUpdatedAtExists: false,
+    })).not.toThrow();
+    expect(() => assertPassengerMigrationPreconditions(vehiclesRecords, baseRecords, {
+      ...testSchema,
+      userProfilesUpdatedAtExists: false,
     })).toThrow(MigrationSafetyError);
   });
 
