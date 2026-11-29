@@ -123,11 +123,14 @@ describe('Driver vehicles PostgreSQL integration', () => {
 
       const cars = [];
       const motorcycles = [];
+      const carInputs: CreateDriverVehicleInput[] = [];
       for (let index = 0; index < 3; index += 1) {
         const carKey = randomUUID();
         const motorcycleKey = randomUUID();
+        const carInput = vehicleInput('car');
         creationKeys.push(carKey, motorcycleKey);
-        cars.push(await vehicles.createOwnVehicle(userId, vehicleInput('car'), carKey, requestId));
+        carInputs.push(carInput);
+        cars.push(await vehicles.createOwnVehicle(userId, carInput, carKey, requestId));
         motorcycles.push(await vehicles.createOwnVehicle(userId, vehicleInput('motorcycle'), motorcycleKey, requestId));
       }
       await expect(vehicles.createOwnVehicle(userId, vehicleInput('car'), randomUUID(), requestId))
@@ -136,8 +139,9 @@ describe('Driver vehicles PostgreSQL integration', () => {
         .rejects.toBeInstanceOf(ConflictException);
 
       const firstCar = cars[0];
-      if (!firstCar) throw new Error('Expected a synthetic car.');
-      const replaySameRequest = await vehicles.createOwnVehicle(userId, vehicleInput('car'), creationKeys[0], requestId);
+      const firstCarInput = carInputs[0];
+      if (!firstCar || !firstCarInput) throw new Error('Expected a synthetic car and its original request payload.');
+      const replaySameRequest = await vehicles.createOwnVehicle(userId, firstCarInput, creationKeys[0], requestId);
       expect(replaySameRequest.replayed).toBe(true);
       expect(replaySameRequest.vehicle.id).toBe(firstCar.vehicle.id);
       await vehicles.updateOwnVehicle(userId, firstCar.vehicle.id, { color: 'Updated Color' }, requestId);
