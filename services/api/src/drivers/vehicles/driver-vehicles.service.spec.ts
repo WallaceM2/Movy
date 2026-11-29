@@ -48,7 +48,7 @@ function vehicleInput(category: 'car' | 'motorcycle' = 'car'): CreateDriverVehic
 
 function createHarness() {
   const vehicles: VehicleRecord[] = [];
-  const profile = { id: 'driver-profile-id' };
+  const profile = { id: 'driver-profile-id', userId: 'driver-user-id' };
   let nextVehicleId = 0;
   let transactionTail = Promise.resolve();
 
@@ -162,12 +162,19 @@ function createHarness() {
   });
 
   const dataSource = {
-    query: jest.fn(async () => [profile]),
+    query: jest.fn(async (sql: string, parameters: unknown[] = []) => {
+      if (sql.includes('FROM driver_vehicles v')) {
+        const row = vehicles.find((vehicle) => vehicle.id === parameters[0]
+          && profile.userId === parameters[1]);
+        return row ? [row] : [];
+      }
+      return [profile];
+    }),
     transaction,
   };
   const audit = { record: jest.fn<(...args: unknown[]) => Promise<void>>(async () => undefined) };
   const service = new DriverVehiclesService(dataSource as unknown as DataSource, audit as unknown as AuditService);
-  return { service, managerQuery, transaction, audit, vehicles };
+  return { service, dataSource, managerQuery, transaction, audit, vehicles };
 }
 
 describe('DriverVehiclesService', () => {
@@ -207,6 +214,22 @@ describe('DriverVehiclesService', () => {
     expect(replay).toEqual({ vehicle: first.vehicle, replayed: true });
     expect(harness.vehicles).toHaveLength(1);
     expect(harness.audit.record).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads a vehicle through the authenticated owner scope with qualified joined columns', async () => {
+    const harness = createHarness();
+    const created = await harness.service.createOwnVehicle(
+      'driver-user-id', vehicleInput(), '00000000-0000-4000-8000-000000000002', 'request-id',
+    );
+
+    await expect(harness.service.getOwnVehicle('driver-user-id', created.vehicle.id))
+      .resolves.toMatchObject({ id: created.vehicle.id });
+    expect(harness.dataSource.query).toHaveBeenCalledWith(
+      expect.stringContaining('SELECT v.id, v.category'),
+      [created.vehicle.id, 'driver-user-id', 'driver'],
+    );
+    await expect(harness.service.getOwnVehicle('another-driver', created.vehicle.id))
+      .rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('rejects key reuse with a different payload and never stores the plate in audit metadata', async () => {

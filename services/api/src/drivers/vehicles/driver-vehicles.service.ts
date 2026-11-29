@@ -58,6 +58,10 @@ interface PatchAssignment {
 const VEHICLE_COLUMNS = `id, category, make, model, version, manufacture_year, model_year,
   color, plate, car_door_count, car_seat_count, car_air_conditioning,
   motorcycle_displacement_cc, workflow_status, created_at, updated_at, removed_at`;
+const QUALIFIED_VEHICLE_COLUMNS = `v.id, v.category, v.make, v.model, v.version,
+  v.manufacture_year, v.model_year, v.color, v.plate, v.car_door_count,
+  v.car_seat_count, v.car_air_conditioning, v.motorcycle_displacement_cc,
+  v.workflow_status, v.created_at, v.updated_at, v.removed_at`;
 
 @Injectable()
 export class DriverVehiclesService {
@@ -97,7 +101,7 @@ export class DriverVehiclesService {
   ): Promise<DriverVehicleView> {
     const userId = this.requireUserId(authenticatedUserId);
     const rows = await this.dataSource.query(
-      `SELECT ${VEHICLE_COLUMNS}
+      `SELECT ${QUALIFIED_VEHICLE_COLUMNS}
        FROM driver_vehicles v
        INNER JOIN user_profiles p ON p.id = v.driver_profile_id AND p.profile_kind = $3
        WHERE v.id = $1 AND p.user_id = $2`,
