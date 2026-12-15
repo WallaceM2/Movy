@@ -55,7 +55,9 @@ People/Fleet, Service Areas em operação, Trips/Dispatch, localização em temp
 - Argon2id produz hash de senha. Access JWT curto contém subject e session ID; cada chamada protegida verifica sessão/usuário ativos no PostgreSQL.
 - Refresh token opaco de 256 bits é armazenado como SHA-256, rotacionado em cada uso e revogável. Reutilização ou conta inativa revoga a sessão.
 - Rate limit Redis usa HMAC de IP e e-mail; limites por IP e identidade impedem tentativas excessivas sem colocar identificadores brutos nas chaves.
-- `RequirePermissions` e `PermissionsGuard` validam as permissões atribuídas a papéis ativos. Autorização de recurso/tenant/cidade continuará obrigatória em futuros módulos.
+- **Ciclo 01 da Fase 2:** quatro guards globais `APP_GUARD` executam política explícita do handler, autenticação JWT/sessão, RBAC e autorização contextual, nesta ordem. A ausência ou ambiguidade de política method-only nega a requisição.
+- `@PublicRoute()`, `@AuthenticatedRoute()`, `@RequirePermissions(...)` e `@RequireResourceAccess(...)` declaram políticas por método. A autorização por recurso consulta resolver server-side registrado e compara ownership, vínculo ou escopos com a identidade autenticada; papel administrativo não é bypass.
+- Os resolvers de domínio ainda não são implementados. Cada serviço de domínio deverá revalidar ownership/escopo dentro da transação da operação para evitar TOCTOU.
 - Token de cliente móvel deve ser guardado em Keychain/Keystore. Aplicação web futura deve usar BFF/cookie HttpOnly e nunca localStorage.
 
 ## PostgreSQL, PostGIS e transações

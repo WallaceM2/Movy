@@ -6,13 +6,11 @@ import {
   HttpStatus,
   Post,
   Req,
-  UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthService } from './auth.service.js';
-import { JwtAuthGuard } from './jwt-auth.guard.js';
-import { PermissionsGuard } from './permissions.guard.js';
+import { AuthenticatedRoute, PublicRoute } from './route-access-policy.decorator.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RefreshDto } from './dto/refresh.dto.js';
 
@@ -22,6 +20,7 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post('login')
+  @PublicRoute()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Authenticate an active account and issue a token pair' })
   login(@Body() body: LoginDto, @Req() request: Request) {
@@ -32,6 +31,7 @@ export class AuthController {
   }
 
   @Post('refresh')
+  @PublicRoute()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Rotate a one-time refresh token' })
   refresh(@Body() body: RefreshDto, @Req() request: Request) {
@@ -39,8 +39,8 @@ export class AuthController {
   }
 
   @Post('logout')
+  @AuthenticatedRoute()
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Revoke the active session and its refresh tokens' })
   async logout(@Req() request: Request) {
@@ -49,7 +49,7 @@ export class AuthController {
   }
 
   @Get('me')
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @AuthenticatedRoute()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Return the authenticated account and effective permissions' })
   me(@Req() request: Request) {

@@ -54,6 +54,7 @@ Os testes unitários/HTTP não precisam dos serviços externos. Integração exi
 - [Auditoria técnica Ciclo 04](docs/audit-cycle04.md)
 - [Revisão final Ciclo 05](docs/audit-cycle05.md)
 - [Auditoria consolidada da Fase 1 — Ciclo 13](docs/audit-phase1-cycle13.md)
+- [Fase 2 — relatório do Ciclo 01](docs/phase2-cycle01.md)
 - [Status](docs/PROJECT_STATUS.md)
 - [Roadmap](docs/ROADMAP.md)
 

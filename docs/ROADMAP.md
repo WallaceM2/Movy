@@ -30,6 +30,8 @@ Este roadmap é técnico e não substitui descoberta de produto, operação, req
 
 ## Fase 2 — Identidade e domínio de mobilidade
 
+**Ciclo 01 — Autorização backend:** implementado e validado localmente; aguardando revisão do proprietário. Nenhum ciclo posterior é iniciado automaticamente.
+
 - Decidir cadastro, recuperação de conta, verificação e eventual OIDC/MFA.
 - Refinar perfis, veículos, áreas de serviço e autorização por recurso.
 - Implementar solicitação, despacho, estados da viagem e política de localização.

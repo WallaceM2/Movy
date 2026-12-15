@@ -1,5 +1,7 @@
-import { SetMetadata } from '@nestjs/common';
-
-export const REQUIRED_PERMISSIONS = 'movy:required-permissions';
-
-export const RequirePermissions = (...permissions: string[]) => SetMetadata(REQUIRED_PERMISSIONS, permissions);
+/** Backwards-compatible import path for the consolidated route access policy decorators. */
+export {
+  AuthenticatedRoute,
+  PublicRoute,
+  RequirePermissions,
+  RequireResourceAccess,
+} from './route-access-policy.decorator.js';

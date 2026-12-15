@@ -1,7 +1,15 @@
 # Status do projeto
 
-**Atualizado em:** 2026-11-27 | **Fase:** 1 — Fundação do Backend | **Situação:** **PARCIAL** — implementação local validada; revisão formal do proprietário e CI remoto continuam pendentes.
+**Atualizado em:** 2026-12-08 | **Fase:** 2 — Ciclo 01 | **Situação:** implementação e validações locais concluídas; aguardando revisão do proprietário.
 
+## Fase 2 — Ciclo 01: autorização fail-closed e autorização por recurso
+
+- **IMPLEMENTADO:** quatro guards globais validam política explícita do handler, JWT/sessão, RBAC e autorização contextual do recurso, nessa ordem. Política ausente, ambígua, herdada ou em nível de classe nega acesso.
+- **IMPLEMENTADO:** decorators explícitos para rotas públicas, autenticadas, com permissões e com escopo por recurso. O registry exige resolver server-side único por tipo; não existem resolvers de mobilidade concretos nesta etapa.
+- **IMPLEMENTADO:** autorização por recurso exige permissão e ownership, vínculo ou escopo obtidos no servidor; identidade administrativa não concede bypass. Serviços de domínio devem repetir a verificação dentro da transação para evitar TOCTOU.
+- **VALIDAÇÃO LOCAL:** quatro suítes focadas, 23 testes, lint, typecheck e build foram aprovados. O relatório [phase2-cycle01.md](phase2-cycle01.md) registra escopo, evidências e limitações.
+- **NÃO EXECUTADO:** integração real com PostgreSQL/Redis. Esta worktree não tem `.env` nem URLs de teste no processo; além disso, a suíte completa inclui `database.integration.spec.ts`, que executa migration no teste de rollback. Nenhum teste de integração ou serviço foi iniciado nesta validação.
+- **RESSALVA:** a base genérica não implementa endpoints de negócio nem resolvers concretos; cada domínio futuro precisa fornecer sua própria política e testes de ownership.
 ## Implementação
 
 - **CONCLUÍDO:** os dez workspaces, manifests, lockfile e workflow inicial de CI estão definidos; os apps mobile e web permanecem sem telas ou funcionalidades simuladas.
@@ -11,7 +19,7 @@
 - **CONCLUÍDO:** auditoria append-only e outbox transacional com leases, idempotência, retry limitado, dead-letter e reconciliação.
 - **CONCLUÍDO:** base do ledger de partidas dobradas com quantias inteiras, moeda, idempotência, reversão referenciada, balanceamento e imutabilidade. Não há posting service nem movimentações reais.
 - **CONCLUÍDO — Ciclo 07:** `NODE_ENV` explícito na API e CLI; produção requer TLS no PostgreSQL/Redis e senha Redis de pelo menos 32 caracteres. Swagger é proibido em produção; CORS de produção é HTTPS-only. HTTP local é restrito a loopback.
-- **CONCLUÍDO — Ciclo 07:** guard RBAC e limites atuais documentados; rotas sem metadados de permissão são permitidas pelo guard, então novos endpoints de domínio devem declarar autenticação, permissão e autorização por recurso antes de serem adicionados.
+- **SUPERSEDIDO — Ciclo 01 da Fase 2:** a política anterior permitia rotas sem metadata de permissão; agora cada handler HTTP exige política explícita method-only e a cadeia global falha fechada.
 - **CONCLUÍDO — Ciclo 07:** documentação pública revisada para remover estado operacional desnecessário e alinhar as políticas atuais.
 - **CONCLUÍDO — Ciclo 09:** a query de `DATABASE_URL` rejeita parâmetros que poderiam controlar TLS no `pg-connection-string`, inclusive nomes percent-encoded, repetidos e com variação de caixa. A API e a CLI compartilham a política de validação.
 - **CONCLUÍDO — Ciclo 10:** revisão independente confirmou que não houve conexão externa nem handshake TLS; apontou falta de evidência direta da configuração entregue ao pool e de caso para escape percentual malformado.
@@ -61,8 +69,8 @@
 - **PENDENTE:** decisões de retenção, base legal e anonimização LGPD, inclusive referência do criador no ledger antes de posting.
 - **PENDENTE:** política de provisionamento administrativo, MFA e recuperação de conta.
 - **FORA DO ESCOPO:** viagens, pagamentos, provedores externos e clientes mobile/web funcionais.
-- **PENDENTE:** aprovação da Fase 1. A Fase 2 não foi iniciada.
+- **CONCLUÍDO:** a Fase 1 foi formalmente encerrada pelo proprietário como fundação de desenvolvimento concluída com ressalvas; a Fase 2 foi autorizada para o Ciclo 01.
 
 ## Próximo passo
 
-Revisar os commits locais e este status. Depois da aprovação do proprietário, autorizar separadamente o push para que o workflow seja executado no GitHub. Não avançar para a Fase 2 antes do aceite da Fase 1.
+Revisar e aprovar formalmente o Ciclo 01. O próximo ciclo depende de autorização própria; não iniciar trabalho adicional automaticamente.

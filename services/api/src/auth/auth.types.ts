@@ -1,3 +1,5 @@
+import type { RouteAccessPolicy } from './route-access-policy.decorator.js';
+
 export interface AccessClaims {
   sub: string;
   sid: string;
@@ -14,9 +16,18 @@ export interface AuthenticatedRequest {
   };
 }
 
+export interface AuthorizationContext {
+  userId: string;
+  sessionId: string;
+  roleCodes: readonly string[];
+  permissionCodes: readonly string[];
+}
+
 declare module 'express-serve-static-core' {
   interface Request {
     user?: AuthenticatedRequest['user'];
+    routeAccessPolicy?: RouteAccessPolicy;
+    authorizationContext?: AuthorizationContext;
   }
 }
 

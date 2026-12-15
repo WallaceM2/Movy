@@ -1,10 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { Controller, Get, Req, UseGuards, VersioningType } from '@nestjs/common';
+import { Controller, Get, Req, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Reflector } from '@nestjs/core';
 import { Logger } from 'nestjs-pino';
 import { Redis } from 'ioredis';
 import { DataSource, type Repository } from 'typeorm';
@@ -17,14 +16,14 @@ import {
 } from '../src/database/migrations/migration-safety.js';
 import { UserEntity, UserStatus } from '../src/database/entities.js';
 import { PasswordHasherService } from '../src/auth/password-hasher.service.js';
-import { JwtAuthGuard } from '../src/auth/jwt-auth.guard.js';
-import { PermissionsGuard } from '../src/auth/permissions.guard.js';
+import { AUTHORIZATION_GUARD_PROVIDERS } from '../src/auth/authorization-guard.providers.js';
+import { ResourceAccessResolverRegistry } from '../src/auth/resource-access-resolver.registry.js';
+import { ResourceAuthorizationService } from '../src/auth/resource-authorization.service.js';
 import { RequirePermissions } from '../src/auth/permissions.decorator.js';
 
 @Controller({ path: 'test/authorization', version: '1' })
 class AuthorizationIntegrationController {
   @Get('users/manage')
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermissions('users:manage')
   manageUsers(@Req() request: Request) {
     return { actorId: request.user?.userId };
@@ -156,9 +155,9 @@ describe('full NestJS application with PostgreSQL and Redis', () => {
     const authorizationModule = await Test.createTestingModule({
       controllers: [AuthorizationIntegrationController],
       providers: [
-        JwtAuthGuard,
-        PermissionsGuard,
-        Reflector,
+        ...AUTHORIZATION_GUARD_PROVIDERS,
+        ResourceAccessResolverRegistry,
+        ResourceAuthorizationService,
         { provide: DataSource, useValue: database },
         { provide: JwtService, useValue: app.get(JwtService) },
       ],
