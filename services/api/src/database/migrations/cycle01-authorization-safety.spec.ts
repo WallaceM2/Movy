@@ -116,7 +116,7 @@ interface FakeOverrides {
   constraints?: Array<Record<string, unknown>>;
   privileges?: Record<string, boolean>;
   history?: Cycle01MigrationRecord[];
-  markerRows?: Array<{ clone_id: string }>;
+  markerRows?: Array<{ singleton?: boolean; clone_id: string }>;
 }
 
 function fakeDataSource(overrides: FakeOverrides = {}) {
@@ -125,7 +125,19 @@ function fakeDataSource(overrides: FakeOverrides = {}) {
   const query = async (sql: string): Promise<unknown> => {
     calls.push(sql);
     if (sql.includes('current_user::text')) return [overrides.identity ?? validIdentity];
-    if (sql.includes('movy_cycle01_clone_identity')) return overrides.markerRows ?? [{ clone_id: validCloneId }];
+    if (sql.includes('information_schema.columns') && sql.includes('movy_cycle01_clone_identity')) return [
+      { column_name: 'singleton', data_type: 'boolean', udt_name: 'bool', is_nullable: 'NO' },
+      { column_name: 'clone_id', data_type: 'uuid', udt_name: 'uuid', is_nullable: 'NO' },
+    ];
+    if (sql.includes('pg_get_constraintdef') && sql.includes('movy_cycle01_clone_identity')) return [
+      { contype: 'c', definition: 'CHECK (singleton)', validated: true },
+      { contype: 'p', definition: 'PRIMARY KEY (singleton)', validated: true },
+      { contype: 'u', definition: 'UNIQUE (clone_id)', validated: true },
+    ];
+    if (sql.includes('SELECT singleton, clone_id::text')) {
+      return (overrides.markerRows ?? [{ clone_id: validCloneId }]).map((row) => ({ singleton: row.singleton ?? true, clone_id: row.clone_id }));
+    }
+    if (sql.includes('pg_get_userbyid')) return [{ owner_matches: true, user_trigger_count: 0, index_count: 2, rule_count: 0, row_security_enabled: false, force_row_security: false }];
     if (sql.includes('information_schema.columns')) return overrides.columns ?? expectedColumns;
     if (sql.includes('pg_get_constraintdef')) return overrides.constraints ?? expectedConstraints;
     if (sql.includes('has_table_privilege')) {
@@ -258,8 +270,8 @@ describe('Cycle 01 authorization target and database preflight', () => {
       ],
     ]) {
       const fixture = fakeDataSource({ markerRows });
-      await expect(assertCycle01DatabaseReady(fixture.source, testEnvironment())).rejects.toThrow(/clone marker|unique marker/i);
-      expect(fixture.calls).toHaveLength(2);
+      await expect(assertCycle01DatabaseReady(fixture.source, testEnvironment())).rejects.toThrow(/marker/i);
+      expect(fixture.calls).toHaveLength(5);
       expect(fixture.calls.every((sql) => /^\s*SELECT\b/i.test(sql))).toBe(true);
     }
   });

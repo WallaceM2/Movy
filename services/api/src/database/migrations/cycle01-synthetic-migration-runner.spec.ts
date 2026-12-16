@@ -1,6 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import type { DataSourceOptions } from 'typeorm';
 import { DATABASE_MIGRATIONS } from '../database.constants.js';
+import { CYCLE01_DATABASE_PREFLIGHT_SQL } from './cycle01-synthetic-database-state.js';
 import {
   assertCycle01SyntheticDatabaseEmpty,
   assertCycle01SyntheticMigrationEnvironment,
@@ -36,6 +37,7 @@ function preflightRow(overrides: Partial<Cycle01SyntheticDatabasePreflightRow> =
     ssl_enabled: false,
     is_superuser: true,
     migrations_table_exists: false,
+    marker_table_exists: false,
     can_create_in_database: true,
     can_create_in_public: true,
     non_extension_relation_count: 0,
@@ -87,7 +89,30 @@ function fakeDataSource(options: {
     }
     if (sql.includes('to_regclass')) {
       order.push('preflight');
-      return options.preflight ?? [preflightRow()];
+      return options.preflight ?? [preflightRow({ marker_table_exists: true })];
+    }
+    if (sql.includes('information_schema.columns') && sql.includes('movy_cycle01_clone_identity')) {
+      order.push('marker-columns');
+      return [
+        { column_name: 'singleton', data_type: 'boolean', udt_name: 'bool', is_nullable: 'NO' },
+        { column_name: 'clone_id', data_type: 'uuid', udt_name: 'uuid', is_nullable: 'NO' },
+      ];
+    }
+    if (sql.includes('pg_get_constraintdef') && sql.includes('movy_cycle01_clone_identity')) {
+      order.push('marker-constraints');
+      return [
+        { contype: 'c', definition: 'CHECK (singleton)', validated: true },
+        { contype: 'p', definition: 'PRIMARY KEY (singleton)', validated: true },
+        { contype: 'u', definition: 'UNIQUE (clone_id)', validated: true },
+      ];
+    }
+    if (sql.includes('SELECT singleton, clone_id::text')) {
+      order.push('marker-row');
+      return [{ singleton: true, clone_id: validCloneId }];
+    }
+    if (sql.includes('pg_get_userbyid')) {
+      order.push('marker-controls');
+      return [{ owner_matches: true, user_trigger_count: 0, index_count: 2, rule_count: 0, row_security_enabled: false, force_row_security: false }];
     }
     if (sql.includes('FROM public.migrations')) {
       order.push('history');
@@ -174,10 +199,16 @@ function dependenciesFor(
   return {
     createDataSource,
     createMigrationExecutor: jest.fn(() => fake.migrationExecutor),
+    verifyDockerTarget: jest.fn(async () => undefined),
   };
 }
 
 describe('Cycle 01 synthetic migration runner', () => {
+  it('counts the marker table as the only permitted pre-existing relation and excludes its indexes', () => {
+    expect(CYCLE01_DATABASE_PREFLIGHT_SQL).toContain("to_regclass('public.movy_cycle01_clone_identity') IS NOT NULL");
+    expect(CYCLE01_DATABASE_PREFLIGHT_SQL).toContain("marker_table.relname = 'movy_cycle01_clone_identity'");
+  });
+
   it('accepts only the dedicated loopback target and explicit UUID v4', () => {
     expect(assertCycle01SyntheticMigrationEnvironment(environment())).toEqual({
       databaseUrl: validUrl,
@@ -260,6 +291,15 @@ describe('Cycle 01 synthetic migration runner', () => {
     expect(() => assertCycle01SyntheticDatabaseEmpty([preflightRow()])).not.toThrow();
   });
 
+  it('allows only the exact clone marker as the sole non-extension object before migration', () => {
+    expect(() => assertCycle01SyntheticDatabaseEmpty([preflightRow({ marker_table_exists: true })], 'present'))
+      .not.toThrow();
+    expect(() => assertCycle01SyntheticDatabaseEmpty([preflightRow()], 'present'))
+      .toThrow(Cycle01SyntheticMigrationError);
+    expect(() => assertCycle01SyntheticDatabaseEmpty([preflightRow({ marker_table_exists: true })], 'absent'))
+      .toThrow(Cycle01SyntheticMigrationError);
+  });
+
   it.each([
     [{ migrations_table_exists: true }],
     [{ can_create_in_database: false }],
@@ -301,11 +341,15 @@ describe('Cycle 01 synthetic migration runner', () => {
     expect(fake.rawSource.destroy).toHaveBeenCalledTimes(1);
     expect(fake.order.indexOf('lock')).toBeLessThan(fake.order.indexOf('preflight'));
     expect(fake.order.indexOf('preflight')).toBeLessThan(fake.order.indexOf('pending'));
+    expect(fake.order.indexOf('marker-controls')).toBeLessThan(fake.order.indexOf('pending'));
     expect(fake.order.indexOf('pending')).toBeLessThan(fake.order.indexOf('migrations'));
     expect(fake.order.indexOf('migrations')).toBeLessThan(fake.order.indexOf('history'));
     expect(fake.order.indexOf('history')).toBeLessThan(fake.order.indexOf('commit'));
+    expect(fake.order.lastIndexOf('marker-controls')).toBeGreaterThan(fake.order.indexOf('history'));
     expect(fake.calls.every((sql) => sql.trimStart().startsWith('SELECT'))).toBe(true);
-    expect(fake.calls.join('\n')).not.toContain('movy_cycle01_clone_identity');
+    expect(fake.calls.some((sql) => sql.includes('movy_cycle01_clone_identity'))).toBe(true);
+    expect(fake.calls.join('\n')).not.toContain('CREATE TABLE');
+    expect(dependencies.verifyDockerTarget).toHaveBeenCalledTimes(1);
   });
 
   it('rejects invalid environment before creating the DataSource', async () => {
@@ -314,6 +358,16 @@ describe('Cycle 01 synthetic migration runner', () => {
     await expect(runCycle01SyntheticMigrations(environment({
       DATABASE_URL: 'postgresql://not-used',
     }), dependencies)).rejects.toThrow(Cycle01SyntheticMigrationError);
+    expect(dependencies.createDataSource).not.toHaveBeenCalled();
+    expect(dependencies.verifyDockerTarget).not.toHaveBeenCalled();
+  });
+
+  it('requires an exact Docker target verification before creating the DataSource', async () => {
+    const fake = fakeDataSource();
+    const dependencies = dependenciesFor(fake);
+    dependencies.verifyDockerTarget.mockRejectedValueOnce(new Error('wrong published target'));
+    await expect(runCycle01SyntheticMigrations(environment(), dependencies))
+      .rejects.toThrow();
     expect(dependencies.createDataSource).not.toHaveBeenCalled();
   });
 
@@ -412,6 +466,6 @@ describe('Cycle 01 synthetic migration runner', () => {
     const fake = fakeDataSource();
     await runCycle01SyntheticMigrations(environment(), dependenciesFor(fake));
     expect(fake.calls.every((sql) => sql.trimStart().startsWith('SELECT'))).toBe(true);
-    expect(fake.calls.join('\n')).not.toContain('movy_cycle01_clone_identity');
+    expect(fake.calls.join('\n')).not.toContain('CREATE TABLE');
   });
 });

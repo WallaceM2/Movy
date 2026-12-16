@@ -1,12 +1,8 @@
 import { isIP } from 'node:net';
 import type { DataSource, DataSourceOptions } from 'typeorm';
-
-export const CYCLE01_DATABASE_TARGET = Object.freeze({
-  host: '127.0.0.1',
-  port: 55433,
-  database: 'movy_test',
-  username: 'movy_test',
-});
+import { assertCycle01MarkerTableAndValue } from './cycle01-synthetic-database-state.js';
+import { CYCLE01_DATABASE_TARGET, isCycle01CloneUuidV4 } from './cycle01-database-target.js';
+export { CYCLE01_DATABASE_TARGET } from './cycle01-database-target.js';
 
 export const CYCLE01_CLONE_MARKER_TABLE = 'public.movy_cycle01_clone_identity';
 export const CYCLE01_CLONE_MARKER_ENV = 'MOVY_CYCLE01_CLONE_ID';
@@ -18,8 +14,8 @@ export interface Cycle01MigrationRecord {
   timestamp: string;
 }
 
-// The selected copy is the documented homologated movy_test after VehicleDocuments.
-// Provisioning must write a fresh clone marker after copying; this checker never creates it.
+// The accepted target is a newly provisioned synthetic database with this exact five-migration history.
+// The marker is created separately before migrations and never by this checker.
 export const CYCLE01_ALLOWED_MIGRATION_HISTORIES: readonly (readonly Cycle01MigrationRecord[])[] = [
   [
     { name: 'InitialPlatformFoundation1795564800000', timestamp: '1795564800000' },
@@ -154,10 +150,6 @@ interface IdentityRow {
   migrations_table_exists: boolean;
 }
 
-interface CloneMarkerRow {
-  clone_id: string;
-}
-
 interface ColumnRow {
   table_name: string;
   column_name: string;
@@ -177,28 +169,10 @@ function reject(message: string): never {
 }
 
 export function parseCycle01CloneId(value: unknown): string {
-  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
+  if (!isCycle01CloneUuidV4(value)) {
     return reject('MOVY_CYCLE01_CLONE_ID must be the process-only UUID assigned to this temporary clone.');
   }
   return value.toLowerCase();
-}
-
-async function assertCycle01CloneMarker(
-  dataSource: Pick<DataSource, 'query'>,
-  expectedCloneId: string,
-): Promise<void> {
-  let rows: CloneMarkerRow[];
-  try {
-    rows = await dataSource.query(
-      'SELECT clone_id::text AS clone_id FROM ' + CYCLE01_CLONE_MARKER_TABLE,
-    ) as CloneMarkerRow[];
-  } catch {
-    reject('The dedicated Cycle 01 clone marker is missing or unreadable.');
-  }
-
-  if (!Array.isArray(rows) || rows.length !== 1 || rows[0]?.clone_id?.toLowerCase() !== expectedCloneId) {
-    reject('PostgreSQL does not contain the unique marker assigned to this temporary Cycle 01 clone.');
-  }
 }
 
 export function parseCycle01DatabaseUrl(value: unknown): string {
@@ -451,7 +425,11 @@ export async function assertCycle01DatabaseReady(
   }
 
   const cloneId = parseCycle01CloneId(environment[CYCLE01_CLONE_MARKER_ENV]);
-  await assertCycle01CloneMarker(dataSource, cloneId);
+  try {
+    await assertCycle01MarkerTableAndValue((sql, parameters) => dataSource.query(sql, parameters), cloneId);
+  } catch {
+    reject('PostgreSQL does not contain the exact singleton marker assigned to this temporary Cycle 01 clone.');
+  }
 
   await readAndValidateSchema(dataSource);
   const appliedRows = await dataSource.query(

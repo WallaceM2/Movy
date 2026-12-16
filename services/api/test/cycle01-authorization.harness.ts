@@ -15,6 +15,7 @@ import {
   assertCycle01DatabaseReady,
   createCycle01DataSourceOptions,
 } from '../src/database/migrations/cycle01-authorization-safety.js';
+import { assertCycle01DockerTarget } from '../src/database/migrations/cycle01-docker-target.js';
 import {
   cleanupTrackedSyntheticUsers,
   insertTrackedSyntheticUser,
@@ -118,6 +119,7 @@ describe('Cycle 01 real-guard HTTP harness', () => {
       throw new Error('Run this HTTP harness only with test:authorization:cycle01.');
     }
 
+    await assertCycle01DockerTarget(process.env);
     const options = createCycle01DataSourceOptions(process.env);
     dataSource = new DataSource(options);
     dataSourceInitializationAttempted = true;

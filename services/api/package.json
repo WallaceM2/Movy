@@ -16,6 +16,7 @@
     "migration:run": "tsx src/database/migrations/run.ts",
     "migration:run:passenger-test": "tsx src/database/migrations/run.ts --target=passenger-test",
     "migration:run:cycle01-synthetic": "tsx src/database/migrations/run-cycle01-synthetic.ts",
+    "cycle01:provision:marker": "tsx src/database/migrations/provision-cycle01-marker.ts",
     "migration:show": "tsx src/database/migrations/show.ts",
     "migration:show:passenger-test": "tsx src/database/migrations/show.ts --target=passenger-test"
   },
