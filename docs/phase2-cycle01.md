@@ -177,20 +177,21 @@ Os deadlines de cleanup de 2 segundos limitam quanto o chamador aguarda; `Promis
 
 O fluxo futuro do banco sintético segue esta ordem, sem copiar ou consultar `movy_dev` ou o `movy_test` compartilhado:
 
-1. Provisionar, em etapa operacional autorizada, somente o container dedicado `movy-cycle01-postgres`, imagem `postgis/postgis:18-3.7`, com publicação loopback `127.0.0.1:55433:5432` e volume exclusivo.
+1. Usar, em etapa operacional autorizada, exclusivamente `infrastructure/compose.cycle01.yaml`, com o projeto `movy-cycle01`, container `movy-cycle01-postgres`, volume `movy-cycle01-postgres-data`, rede `movy-cycle01-network` e publicação loopback `127.0.0.1:55433:5432`. Executar antes o preflight dedicado; não usar o Compose geral nem reutilizar recursos existentes.
 2. Definir `MOVY_CYCLE01_DATABASE_URL` e um UUID v4 novo em `MOVY_CYCLE01_CLONE_ID` somente no processo PowerShell. O ambiente aceita apenas essas duas variáveis para banco/clone e rejeita configurações concorrentes, mesmo vazias. Nenhum valor deve ser gravado em `.env` ou exibido.
 3. Executar `corepack pnpm --filter @movy/api cycle01:provision:marker`. O provisionador é separado do `MigrationExecutor`: verifica o Engine/contexto e o container dedicado antes de criar o DataSource; dentro de transação, exige banco novo sem histórico e sem objetos de aplicação. Só então cria `public.movy_cycle01_clone_identity`, insere uma única linha UUID e valida colunas, constraints, ownership, ausência de triggers/regras/RLS e correspondência do valor.
 4. Executar `corepack pnpm --filter @movy/api migration:run:cycle01-synthetic`. O runner repete a prova Docker, aceita exclusivamente o marcador singleton exato como objeto preexistente, exige ausência de histórico e aplica apenas as cinco migrations registradas. O marcador não é inserido na tabela `public.migrations` e não é criado pelo runner.
 5. Antes de iniciar o harness, conferir novamente o container com os comandos abaixo. No setup, `assertCycle01DatabaseReady` valida o marcador e o histórico antes de criar qualquer fixture; então use o launcher PowerShell independente já documentado.
 
-Comandos futuros, somente após autorização operacional:
+Comandos futuros, somente após autorização operacional (o procedimento completo, incluindo a senha apenas no ambiente do processo, está em `docs/cycle01-migration-recovery.md`):
 
-    docker context show
-    docker context inspect desktop-linux
-    docker --context desktop-linux inspect --type container movy-cycle01-postgres
+    corepack pnpm --filter @movy/api cycle01:preflight:docker
+    docker compose --env-file infrastructure/compose.cycle01.env.example --project-name movy-cycle01 --file infrastructure/compose.cycle01.yaml config --quiet
+    docker compose --env-file infrastructure/compose.cycle01.env.example --project-name movy-cycle01 --file infrastructure/compose.cycle01.yaml up --detach --wait --wait-timeout 120 --pull never postgres
+    corepack pnpm --filter @movy/api cycle01:verify:docker
     corepack pnpm --filter @movy/api cycle01:provision:marker
     corepack pnpm --filter @movy/api migration:run:cycle01-synthetic
 
-A inspeção automatizada do provisionador e do runner exige o contexto local `desktop-linux`, o pipe local do Docker Desktop, um único container em execução com nome/imagem esperados e exatamente a porta `5432/tcp` publicada em `127.0.0.1:55433` tanto na configuração quanto no estado observado do Engine. O checker PostgreSQL confirma também a identidade lógica, TLS desativado e endereço interno privado/local. Isso reduz o risco de uma URL apontar para outro serviço, mas não é atestação criptográfica do host/daemon nem protege contra alteração administrativa ou substituição do container entre inspeção e conexão.
+A inspeção automatizada do preflight, provisionador e runner exige o contexto local `desktop-linux`, o pipe local do Docker Desktop, imagem já disponível sem pull e ausência de conflitos de container, volume, rede e porta. A validação pós-inicialização exige container único saudável com `pg_isready`, labels do projeto, política de restart `no`, um único volume e rede exclusivos, e exatamente a porta `5432/tcp` publicada em `127.0.0.1:55433` tanto na configuração quanto no estado observado do Engine. O checker PostgreSQL confirma também a identidade lógica, TLS desativado e endereço interno privado/local. Isso reduz o risco de uma URL apontar para outro serviço, mas não é atestação criptográfica do host/daemon nem protege contra alteração administrativa ou substituição do container entre inspeção e conexão. O preflight e a criação Compose não são atômicos; não executar duas inicializações concorrentes e parar diante de qualquer recurso inesperado.
 
 **Ressalva de integração:** o harness HTTP executa `assertCycle01DockerTarget` antes de construir ou inicializar o `DataSource`, e então valida a identidade e o estado PostgreSQL antes de criar fixtures. O operador ainda deve confirmar que o container e seu volume foram provisionados exclusivamente para o Ciclo 01; a inspeção em runtime verifica configuração observável, não a procedência dos dados nem alterações do daemon após a inspeção.

@@ -32,11 +32,99 @@ A rota operacional aprovada para um banco sintético vazio não depende de snaps
 
 ### Ordem obrigatória
 
-1. Provisionar manualmente, em etapa autorizada separada, o container exclusivo `movy-cycle01-postgres` com imagem `postgis/postgis:18-3.7`, publicando somente `127.0.0.1:55433:5432`, e criar o banco/role `movy_test`. Não reutilizar o Compose geral `movy-local` nem seus volumes.
-2. Em um processo PowerShell dedicado, fornecer somente `MOVY_CYCLE01_DATABASE_URL` e `MOVY_CYCLE01_CLONE_ID` v4, sem gravá-los em `.env`. O UUID deve ser novo para esse clone e sua origem deve ser registrada fora do banco.
-3. Executar `corepack pnpm --filter @movy/api cycle01:provision:marker`. Este comando verifica primeiro o contexto Docker local e o container dedicado, depois confirma em transação que o banco está vazio, sem histórico, sem relações/funções/tipos de aplicação e sem marcador. Só então cria a tabela singleton e insere exatamente uma linha com o UUID. Não executa migrations e não escreve em `public.migrations`.
-4. Executar `corepack pnpm --filter @movy/api migration:run:cycle01-synthetic`. O runner repete a comprovação Docker antes da conexão, exige o estado vazio exceto pelo marcador exato, valida sua estrutura/UUID, executa somente as cinco migrations em ordem e deixa o marcador intacto.
-5. O operador pode repetir os comandos Docker somente de leitura acima como conferência operacional. O launcher oficial inicia o harness em uma sessão PowerShell independente `-NoProfile`; o setup do harness repete automaticamente a prova Docker antes de criar o `DataSource`, e `assertCycle01DatabaseReady` valida marcador singleton, schema e histórico antes da criação de fixtures.
+1. Em sessão PowerShell autorizada, executar o preflight dedicado, que exige o contexto Docker Desktop local, imagem já presente (sem pull), porta loopback disponível e ausência de containers, volumes e redes conflitantes.
+2. Usar somente `infrastructure/compose.cycle01.yaml`, o projeto `movy-cycle01` e o volume/rede com nomes exclusivos. O Compose exige senha do ambiente do processo e publica PostgreSQL apenas em `127.0.0.1:55433`; não usa Redis nem o Compose principal.
+3. Validar a configuração com `docker compose ... config --quiet` e iniciar somente o serviço `postgres` com `--pull never --wait`. Não prossiga se qualquer verificação falhar.
+4. Remover `MOVY_CYCLE01_POSTGRES_PASSWORD` do ambiente imediatamente após o Compose iniciar. Em seguida, fornecer somente `MOVY_CYCLE01_DATABASE_URL` e `MOVY_CYCLE01_CLONE_ID` v4 ao processo do provisionador/runner, sem gravá-los em `.env`. O UUID deve ser novo para esse clone e sua origem deve ser registrada fora do banco.
+5. Executar `corepack pnpm --filter @movy/api cycle01:provision:marker`. Este comando confirma o contexto Docker local e o container dedicado, depois confirma em transação que o banco está vazio, sem histórico, sem relações/funções/tipos de aplicação e sem marcador. Só então cria a tabela singleton e insere exatamente uma linha com o UUID. Não executa migrations e não escreve em `public.migrations`.
+6. Executar `corepack pnpm --filter @movy/api migration:run:cycle01-synthetic`. O runner repete a comprovação Docker antes da conexão, exige o estado vazio exceto pelo marcador exato, valida sua estrutura/UUID, executa somente as cinco migrations em ordem e deixa o marcador intacto.
+7. Executar o verificador Docker e depois iniciar o harness somente pelo launcher PowerShell independente `-NoProfile` já documentado. O setup do harness repete a prova Docker antes de criar o `DataSource`; `assertCycle01DatabaseReady` valida marcador singleton, schema e histórico antes da criação de fixtures.
+
+### Compose dedicado e comandos operacionais
+
+Estes comandos descrevem uma execução futura autorizada; não significam que o Docker ou o banco tenham sido iniciados nesta revisão. Execute-os na raiz da worktree em uma sessão Windows PowerShell. O Compose geral `movy-local` não deve ser usado para este clone.
+
+Primeiro, confirme Docker Desktop manualmente, depois faça o preflight sem criar recursos:
+
+```powershell
+corepack pnpm --filter @movy/api cycle01:preflight:docker
+if ($LASTEXITCODE -ne 0) { throw 'Preflight Cycle 01 falhou; pare sem criar recursos.' }
+```
+
+O preflight aceita somente o contexto local `desktop-linux`, exige a imagem exata já instalada, testa a disponibilidade de `127.0.0.1:55433` e recusa container, volume ou rede com os nomes/rótulos do Ciclo 01. Se qualquer recurso já existir, não tente reutilizá-lo, removê-lo ou repará-lo automaticamente.
+
+Prepare os argumentos de todos os comandos Compose. O arquivo `compose.cycle01.env.example` é intencionalmente vazio e deve ser passado explicitamente: sem `--env-file`, Compose pode carregar um `.env` padrão da pasta do projeto. A variável no ambiente do processo prevalece e é obrigatória; não coloque a senha nesse arquivo. A validação `config --quiet` ocorre dentro do bloco que fornece a senha, sem imprimir a configuração interpolada.
+
+```powershell
+$composeFile = (Resolve-Path '.\infrastructure\compose.cycle01.yaml').Path
+$emptyEnvFile = (Resolve-Path '.\infrastructure\compose.cycle01.env.example').Path
+$composeArgs = @('--env-file', $emptyEnvFile, '--project-name', 'movy-cycle01', '--file', $composeFile)
+```
+
+Forneça a senha sem incluí-la em comandos ou histórico. Use uma sessão limpa em que `MOVY_CYCLE01_POSTGRES_PASSWORD` ainda não esteja definida; obtenha-a de um gerenciador aprovado. A conversão abaixo existe apenas no processo PowerShell e a variável é removida no `finally`:
+
+```powershell
+if (Test-Path Env:MOVY_CYCLE01_POSTGRES_PASSWORD) { throw 'Use uma sessão sem senha preexistente; pare.' }
+$securePassword = Read-Host 'Senha temporária do PostgreSQL sintético' -AsSecureString
+$passwordPointer = [IntPtr]::Zero
+try {
+    $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+    $env:MOVY_CYCLE01_POSTGRES_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
+    docker compose @composeArgs config --quiet
+    if ($LASTEXITCODE -ne 0) { throw 'Compose inválido; pare.' }
+    docker compose @composeArgs up --detach --wait --wait-timeout 120 --pull never postgres
+    if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL não iniciou saudável; não repita nem reutilize o clone.' }
+}
+finally {
+    if ($passwordPointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer) }
+    if ($securePassword) { $securePassword.Dispose() }
+    Remove-Item Env:MOVY_CYCLE01_POSTGRES_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Variable securePassword, passwordPointer -ErrorAction SilentlyContinue
+}
+```
+
+Confira o estado sem imprimir variáveis de ambiente e sem mostrar a configuração interpolada:
+
+```powershell
+corepack pnpm --filter @movy/api cycle01:verify:docker
+if ($LASTEXITCODE -ne 0) { throw 'Container, saúde, porta, volume ou rede divergente; pare.' }
+docker --context desktop-linux inspect --format '{{.State.Health.Status}} {{.Config.Image}} {{.HostConfig.PortBindings}} {{.Mounts}} {{.NetworkSettings.Networks}}' movy-cycle01-postgres
+```
+
+O verificador exige container `running/healthy`, healthcheck baseado em `pg_isready`, imagem e labels esperados, política de restart `no`, publicação única em loopback, exatamente um volume nomeado e exatamente uma rede bridge conectada somente ao container Ciclo 01. A porta interna é 5432; a externa é 55433. Nenhuma migration é executada no start.
+
+Depois da verificação, configure `MOVY_CYCLE01_DATABASE_URL` e um UUID v4 novo em `MOVY_CYCLE01_CLONE_ID` somente no processo que executará provisionador e runner. Leia novamente a senha de forma mascarada, codifique-a para uso no URL e não a imprima nem salve. A senha Compose continua removida do ambiente; o checker recebe apenas a URL e UUID dedicados.
+
+```powershell
+$secureDbPassword = Read-Host 'Senha do PostgreSQL sintético' -AsSecureString
+$dbPasswordPointer = [IntPtr]::Zero
+try {
+    $dbPasswordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureDbPassword)
+    $dbPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($dbPasswordPointer)
+    $encodedDbPassword = [Uri]::EscapeDataString($dbPassword)
+    $env:MOVY_CYCLE01_DATABASE_URL = "postgres://movy_test:$encodedDbPassword@127.0.0.1:55433/movy_test"
+    $env:MOVY_CYCLE01_CLONE_ID = [Guid]::NewGuid().ToString('D')
+}
+finally {
+    if ($dbPasswordPointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($dbPasswordPointer) }
+    if ($secureDbPassword) { $secureDbPassword.Dispose() }
+    Remove-Variable secureDbPassword, dbPasswordPointer, dbPassword, encodedDbPassword -ErrorAction SilentlyContinue
+}
+if ($env:MOVY_CYCLE01_CLONE_ID -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') { throw 'UUID v4 inválido; pare.' }
+```
+
+O UUID gerado fica disponível somente no ambiente do processo e nunca deve ser impresso ou incluído em argumentos/logs. Os scripts de provisionamento, migrations e harness devem ser executados no mesmo processo PowerShell que possui as duas variáveis dedicadas. A ordem restante é:
+
+```powershell
+corepack pnpm --filter @movy/api cycle01:provision:marker
+if ($LASTEXITCODE -ne 0) { throw 'Provisionamento do marcador falhou; pare.' }
+corepack pnpm --filter @movy/api migration:run:cycle01-synthetic
+if ($LASTEXITCODE -ne 0) { throw 'Migrations falharam; não repita nem reutilize este clone.' }
+corepack pnpm --filter @movy/api cycle01:verify:docker
+if ($LASTEXITCODE -ne 0) { throw 'Verificação final do destino falhou; pare.' }
+```
+
+O preflight reduz conflitos, mas há uma pequena janela entre verificar e criar recursos: Docker Compose não fornece criação condicional atômica contra processos concorrentes para esses nomes fixos. Não execute outro provisionamento em paralelo. Se um recurso aparecer nessa janela, se os labels/volumes/redes não forem exclusivos ou se o resultado for incerto, pare; não permita que Compose reutilize o volume e não faça `down -v`, prune ou remoção manual. As verificações posteriores detectam divergências, mas não substituem essa disciplina operacional.
 
 O marcador identifica a instância sintética e não é histórico de migration: ele é criado em uma tabela distinta antes das migrations; a tabela `public.migrations` é criada e preenchida somente pelo runner TypeORM. Uma falha em qualquer etapa bloqueia a reutilização do banco; não limpar, reparar nem repetir automaticamente. Use um container/banco/UUID novos após qualquer resultado incerto.
 
