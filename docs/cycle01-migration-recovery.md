@@ -24,3 +24,12 @@ Passenger adiciona user_profiles.updated_at, coluna esperada pelo checker e ause
 Esta recuperação não é evidência de execução. Nenhum snapshot ou backup verificável do banco foi encontrado na worktree, nenhum histórico real foi consultado e não foi demonstrado que um banco contém somente dados sintéticos. O registro das cinco migrations no código satisfaz o contrato estático do checker, mas não comprova o histórico de qualquer banco.
 
 A próxima validação do banco depende de um snapshot offline com procedência e hash verificáveis, ou de outra evidência independente aprovada. Não se deve inferir nem inserir registros de histórico para contornar essa lacuna.
+
+
+## Runner de migrations para um banco sintético novo
+
+O comando dedicado é migration:run:cycle01-synthetic. Ele aceita somente MOVY_CYCLE01_DATABASE_URL e MOVY_CYCLE01_CLONE_ID no ambiente da execução; não importa o DataSource compartilhado e não carrega o arquivo .env. Rejeita configurações de banco, Redis, libpq, dotenv e TypeORM concorrentes.
+
+Antes de qualquer migration, confirma usuário movy_test, database movy_test, schema public, TLS desativado, endpoint de servidor local, ausência da tabela de histórico e ausência de objetos de aplicação, funções, tipos, schemas ou large objects preexistentes. Objetos pertencentes somente às extensões PostGIS permitidas são tolerados para compatibilidade com a imagem PostGIS; o código exige a disponibilidade da versão 3.7 e, se já instalada, versão 3.7. Se PostGIS ainda não estiver habilitado no banco, a role precisa ser superuser para que a migration possa criá-lo; os privilégios de criação no banco e no schema public também são verificados antes da execução.
+
+O runner exige o registro exato e ordenado das cinco migrations, executa migrationsRun=false, synchronize=false e transaction=all, e valida o histórico final. Aplica lock_timeout de 5 segundos e um advisory transaction lock antes do preflight; o preflight, a verificação da lista pendente, a execução e as pós-condições usam o mesmo QueryRunner e a mesma transação, com um único commit após validação. Em falha, tenta rollback e não limpa nem reaproveita a base. Ele nunca cria a tabela de identidade do clone; o UUID só deve ser inserido em etapa separada após validação do histórico.
